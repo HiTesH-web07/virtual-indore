@@ -40,7 +40,7 @@ The server reads:
 | `ADMIN_EMAILS` | No | Comma-separated admin emails for report/job moderation |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | For email flows | Your own SMTP server for verification, reset and company OTP |
 | `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | For email flows | SMTP credentials and sender identity |
-| `TRUSTED_PROXY_IPS` or `TRUST_PROXY_HOPS` | Only behind a known proxy | Prevents arbitrary `X-Forwarded-For` rate-limit bypass |
+| `TRUSTED_PROXY_IPS` or `TRUST_PROXY_HOPS` | Embarko = 1 hop (production default); set explicitly elsewhere | Prevents arbitrary `X-Forwarded-For` rate-limit bypass |
 | `EXPOSE_DEV_CODES` | Never in production | Local/test-only auth-code exposure |
 
 Do not commit `.env` files, database files, `node_modules`, or `dist`.

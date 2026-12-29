@@ -72,6 +72,15 @@ test('guest enters Rajwada, W moves away from camera, stop is emitted, screensho
   expect(Math.hypot(start.position[0], start.position[2] - 18)).toBeGreaterThan(5.35);
 
   await capture(page, 'rajwada-spawn.png');
+  const beforeD = await localMovement(page);
+  await page.keyboard.down('d');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('d');
+  const afterD = await localMovement(page);
+  expect(afterD.position[0]).toBeGreaterThan(beforeD.position[0] + 1);
+  await page.keyboard.down('a');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('a');
   await page.keyboard.down('w');
   await page.waitForTimeout(900);
   const moving = await localMovement(page);

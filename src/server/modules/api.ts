@@ -21,7 +21,7 @@ const intentSchema = z.enum([
   'looking_for_opportunities', 'open_to_referrals', 'hiring', 'mentoring',
   'collaborating', 'exploring', 'do_not_disturb',
 ]);
-const districtSchema = z.enum(['rajwada', 'vijay-nagar', 'new-palasia', 'apollo-tower']);
+const districtSchema = z.enum(['rajwada', 'vijay-nagar', 'new-palasia', 'apollo-tower', 'high-street-apollo', 'the-hub']);
 const avatarSchema = z.object({
   skinTone: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   hairStyle: z.enum(['short', 'curly', 'long', 'bun', 'bald']),
@@ -79,7 +79,20 @@ function normalizeCompany(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 function isAdmin(user: UserRow): boolean {
+  if (!user.email_verified_at) return false;
   return user.is_admin === 1 || (process.env.ADMIN_EMAILS || '').split(',').map((item) => item.trim().toLowerCase()).includes(user.email.toLowerCase());
+}
+
+/** Approved company -> email domains. Extend via COMPANY_DOMAINS_JSON env:
+ *  {"Acme Corp":["acme.com","acme.in"]}. Unknown companies need admin approval. */
+const approvedCompanyDomains: Record<string, string[]> = {
+  novastack: ['novastack.io', 'novastack.test'], paynest: ['paynest.in'], dukaanai: ['dukaan.ai'], cloudkendra: ['cloudkendra.com'],
+  ...(process.env.COMPANY_DOMAINS_JSON ? JSON.parse(process.env.COMPANY_DOMAINS_JSON) as Record<string, string[]> : {}),
+};
+function companyDomainApproved(company: string, domain: string): boolean {
+  const key = normalizeCompany(company).replace(/\s+/g, '');
+  const domains = approvedCompanyDomains[key] || approvedCompanyDomains[normalizeCompany(company)];
+  return Boolean(domains && domains.map((d) => d.toLowerCase()).includes(domain.toLowerCase()));
 }
 function nextReferralHour(): ReferralHour {
   // Saturday 11:00-12:00 Asia/Kolkata (UTC+05:30), computed without a date library.
@@ -245,8 +258,10 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       const now = new Date().toISOString();
       db.prepare('INSERT INTO auth_tokens (id,user_id,purpose,email,secret_hash,expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
         .run(randomUUID(), user.id, 'password_reset', email, secretHash(token), new Date(Date.now() + 60 * 60 * 1000).toISOString(), now);
-      const mail = await sendAuthEmail(email, 'Reset your Virtual Indore password', `Reset your password: ${(process.env.APP_URL || '')}/?resetToken=${token}`, token);
-      devCode = mail.devCode;
+      try {
+        const mail = await sendAuthEmail(email, 'Reset your Virtual Indore password', `Reset your password: ${(process.env.APP_URL || '')}/?resetToken=${token}`, token);
+        devCode = mail.devCode;
+      } catch { /* same response whether or not mail delivery works */ }
     }
     return { ok: true, message: 'If that account exists, a reset link has been sent.', ...(devCode ? { devResetToken: devCode } : {}) };
   });
@@ -273,6 +288,9 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const domain = parsed.data.email.split('@')[1]?.toLowerCase() || '';
     const freeDomains = new Set(['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me','protonmail.com']);
     if (!domain || freeDomains.has(domain)) return reply.code(400).send({ error: 'Use your company email address, not a personal mailbox.' });
+    if (!companyDomainApproved(parsed.data.company, domain)) {
+      return reply.code(403).send({ error: 'This company is not on the approved domain list yet. An admin must approve it before employee verification.' });
+    }
     if (rateLimited(`company-otp:${user.id}`, 5, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Too many codes requested. Please wait.' });
     const code = String(randomInt(100000, 1000000));
     const now = new Date().toISOString();
@@ -382,6 +400,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const user = requireUser(request, reply);
     if (!user) return;
     if (user.is_guest === 1) return reply.code(403).send({ error: 'Guests cannot post jobs. Create an account first.' });
+    if (!user.email_verified_at) return reply.code(403).send({ error: 'Verify your email before posting a job.' });
     if (rateLimited(`jobs:${user.id}`, 5, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Job posting limit reached. Please wait before posting again.' });
     const parsed = z.object({
       title: z.string().trim().min(3).max(100),
@@ -401,8 +420,8 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const j = parsed.data;
     db.prepare(`INSERT INTO jobs (
       id,title,company,location,district,type,experience,skills_json,description,apply_url,
-      posted_by,expires_at,is_demo,created_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)`).run(
+      posted_by,expires_at,is_demo,status,created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,'pending',?)`).run(
       id, j.title, j.company, j.location, j.district, j.type, j.experience,
       JSON.stringify(j.skills), j.description, j.applyUrl, user.id, expires.toISOString(), now.toISOString(),
     );

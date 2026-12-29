@@ -1,0 +1,841 @@
+{
+ "type": "FeatureCollection",
+ "attribution": "© OpenStreetMap contributors, ODbL 1.0",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Rajwada Palace",
+    "zone": "rajwada",
+    "lat": 22.718016,
+    "lon": 75.8547632,
+    "osm": "way/191830230",
+    "metres_east_of_rajwada": 0,
+    "metres_north_of_rajwada": 1,
+    "bbox_metres_ew_ns": [
+     90,
+     66
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8543244,
+       22.7177258
+      ],
+      [
+       75.8551972,
+       22.7177198
+      ],
+      [
+       75.855202,
+       22.7183062
+      ],
+      [
+       75.8543292,
+       22.7183122
+      ],
+      [
+       75.8543244,
+       22.7177258
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Gopal Mandir",
+    "zone": "rajwada",
+    "lat": 22.7175926,
+    "lon": 75.8544881,
+    "osm": "way/561999448",
+    "metres_east_of_rajwada": -28,
+    "metres_north_of_rajwada": -46,
+    "bbox_metres_ew_ns": [
+     79,
+     112
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8540946,
+       22.7180322
+      ],
+      [
+       75.854104,
+       22.7178884
+      ],
+      [
+       75.8541174,
+       22.7176755
+      ],
+      [
+       75.8541362,
+       22.7175096
+      ],
+      [
+       75.8541711,
+       22.7173759
+      ],
+      [
+       75.8542597,
+       22.7172323
+      ],
+      [
+       75.8543933,
+       22.7170824
+      ],
+      [
+       75.8544973,
+       22.7170216
+      ],
+      [
+       75.8544732,
+       22.7173878
+      ],
+      [
+       75.8548433,
+       22.7173729
+      ],
+      [
+       75.8548613,
+       22.7180312
+      ],
+      [
+       75.8541379,
+       22.7180335
+      ],
+      [
+       75.8540946,
+       22.7180322
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Sarafa Bazaar",
+    "zone": "rajwada",
+    "lat": 22.7178947,
+    "lon": 75.8518582,
+    "osm": "node/4114694003",
+    "metres_east_of_rajwada": -298,
+    "metres_north_of_rajwada": -13,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     75.8518582,
+     22.7178947
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Palasia Square",
+    "zone": "palasia",
+    "lat": 22.7233904,
+    "lon": 75.8844667,
+    "osm": "node/7944295679",
+    "metres_east_of_rajwada": 3050,
+    "metres_north_of_rajwada": 595,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     75.8844667,
+     22.7233904
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Apollo Tower",
+    "zone": "palasia",
+    "lat": 22.7229865,
+    "lon": 75.8844473,
+    "osm": "way/701853911",
+    "metres_east_of_rajwada": 3048,
+    "metres_north_of_rajwada": 550,
+    "bbox_metres_ew_ns": [
+     47,
+     28
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8842192,
+       22.7230238
+      ],
+      [
+       75.8842596,
+       22.7228613
+      ],
+      [
+       75.8846753,
+       22.7229492
+      ],
+      [
+       75.884635,
+       22.7231116
+      ],
+      [
+       75.8842192,
+       22.7230238
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Vijay Nagar Square",
+    "zone": "vijay-nagar",
+    "lat": 22.7509411,
+    "lon": 75.8958914,
+    "osm": "way/191495034",
+    "metres_east_of_rajwada": 4224,
+    "metres_north_of_rajwada": 3641,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      75.8958184,
+      22.7513302
+     ],
+     [
+      75.8958339,
+      22.7513103
+     ],
+     [
+      75.8958556,
+      22.7512825
+     ],
+     [
+      75.8958847,
+      22.7512302
+     ],
+     [
+      75.8959051,
+      22.7511745
+     ],
+     [
+      75.8959164,
+      22.7510735
+     ],
+     [
+      75.8959168,
+      22.7510382
+     ],
+     [
+      75.8959004,
+      22.7509613
+     ],
+     [
+      75.895868,
+      22.7508889
+     ],
+     [
+      75.8958207,
+      22.7508238
+     ],
+     [
+      75.8956753,
+      22.7507185
+     ],
+     [
+      75.8955799,
+      22.7506883
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Mangal City Mall",
+    "zone": "vijay-nagar",
+    "lat": 22.7524755,
+    "lon": 75.896534,
+    "osm": "way/191501555",
+    "metres_east_of_rajwada": 4289,
+    "metres_north_of_rajwada": 3811,
+    "bbox_metres_ew_ns": [
+     75,
+     158
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8961669,
+       22.7518446
+      ],
+      [
+       75.8965133,
+       22.7517656
+      ],
+      [
+       75.8969,
+       22.7531064
+      ],
+      [
+       75.8965589,
+       22.7531953
+      ],
+      [
+       75.8961669,
+       22.7518446
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Meghdoot Garden",
+    "zone": "vijay-nagar",
+    "lat": 22.7506574,
+    "lon": 75.8920234,
+    "osm": "way/1356602112",
+    "metres_east_of_rajwada": 3826,
+    "metres_north_of_rajwada": 3610,
+    "bbox_metres_ew_ns": [
+     291,
+     226
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8902749,
+       22.7502395
+      ],
+      [
+       75.8903444,
+       22.7501485
+      ],
+      [
+       75.890413,
+       22.7500779
+      ],
+      [
+       75.8904852,
+       22.75003
+      ],
+      [
+       75.8924304,
+       22.7495912
+      ],
+      [
+       75.8925329,
+       22.7499698
+      ],
+      [
+       75.892729,
+       22.7499291
+      ],
+      [
+       75.8931072,
+       22.7511398
+      ],
+      [
+       75.8909659,
+       22.7516311
+      ],
+      [
+       75.8908933,
+       22.7513474
+      ],
+      [
+       75.8912442,
+       22.7512761
+      ],
+      [
+       75.8910726,
+       22.7505868
+      ],
+      [
+       75.8903977,
+       22.7507281
+      ],
+      [
+       75.8902749,
+       22.7502395
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "C21 Mall",
+    "zone": "vijay-nagar-malls",
+    "lat": 22.7438677,
+    "lon": 75.8942568,
+    "osm": "way/324281343",
+    "metres_east_of_rajwada": 4056,
+    "metres_north_of_rajwada": 2859,
+    "bbox_metres_ew_ns": [
+     122,
+     78
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8936681,
+       22.7436994
+      ],
+      [
+       75.8941095,
+       22.7436296
+      ],
+      [
+       75.8941386,
+       22.7436684
+      ],
+      [
+       75.8945179,
+       22.743602
+      ],
+      [
+       75.8945515,
+       22.743664
+      ],
+      [
+       75.8947052,
+       22.7436153
+      ],
+      [
+       75.8948588,
+       22.7440359
+      ],
+      [
+       75.8938409,
+       22.7443038
+      ],
+      [
+       75.8936681,
+       22.7436994
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Malhar Mega Mall",
+    "zone": "vijay-nagar-malls",
+    "lat": 22.7449921,
+    "lon": 75.8944272,
+    "osm": "way/450003201",
+    "metres_east_of_rajwada": 4073,
+    "metres_north_of_rajwada": 2984,
+    "bbox_metres_ew_ns": [
+     116,
+     163
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8939902,
+       22.7444983
+      ],
+      [
+       75.8949297,
+       22.7442666
+      ],
+      [
+       75.8951187,
+       22.7449184
+      ],
+      [
+       75.8945211,
+       22.7450658
+      ],
+      [
+       75.8946979,
+       22.7456755
+      ],
+      [
+       75.8944502,
+       22.7457365
+      ],
+      [
+       75.8944376,
+       22.7456931
+      ],
+      [
+       75.894251,
+       22.7457391
+      ],
+      [
+       75.8940124,
+       22.7449162
+      ],
+      [
+       75.8941048,
+       22.7448934
+      ],
+      [
+       75.8939902,
+       22.7444983
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Sayaji Hotel",
+    "zone": "later",
+    "lat": 22.7513292,
+    "lon": 75.8894866,
+    "osm": "way/191619561",
+    "metres_east_of_rajwada": 3566,
+    "metres_north_of_rajwada": 3684,
+    "bbox_metres_ew_ns": [
+     189,
+     214
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8884948,
+       22.7504642
+      ],
+      [
+       75.8899948,
+       22.750129
+      ],
+      [
+       75.8901805,
+       22.7509181
+      ],
+      [
+       75.8903311,
+       22.7517404
+      ],
+      [
+       75.8889073,
+       22.7520668
+      ],
+      [
+       75.8884948,
+       22.7504642
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Hotel Radisson Blu",
+    "zone": "later",
+    "lat": 22.7502319,
+    "lon": 75.9027639,
+    "osm": "way/320861016",
+    "metres_east_of_rajwada": 4929,
+    "metres_north_of_rajwada": 3563,
+    "bbox_metres_ew_ns": [
+     66,
+     91
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.9024433,
+       22.7498961
+      ],
+      [
+       75.9029671,
+       22.7498138
+      ],
+      [
+       75.9030827,
+       22.7505677
+      ],
+      [
+       75.9025615,
+       22.750641
+      ],
+      [
+       75.9024433,
+       22.7498961
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Treasure Island",
+    "zone": "later",
+    "lat": 22.7215716,
+    "lon": 75.8786226,
+    "osm": "node/11690381793",
+    "metres_east_of_rajwada": 2450,
+    "metres_north_of_rajwada": 394,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     75.8786226,
+     22.7215716
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Holkar Cricket Stadium",
+    "zone": "later",
+    "lat": 22.7242512,
+    "lon": 75.8796703,
+    "osm": "way/191824828",
+    "metres_east_of_rajwada": 2558,
+    "metres_north_of_rajwada": 690,
+    "bbox_metres_ew_ns": [
+     236,
+     229
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.878514,
+       22.7248031
+      ],
+      [
+       75.8790116,
+       22.7232172
+      ],
+      [
+       75.8808098,
+       22.7236992
+      ],
+      [
+       75.8804034,
+       22.7251334
+      ],
+      [
+       75.8803589,
+       22.7252903
+      ],
+      [
+       75.8792372,
+       22.7249939
+      ],
+      [
+       75.878514,
+       22.7248031
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Lal Bagh Palace",
+    "zone": "later",
+    "lat": 22.7025398,
+    "lon": 75.8467893,
+    "osm": "way/192149966",
+    "metres_east_of_rajwada": -818,
+    "metres_north_of_rajwada": -1711,
+    "bbox_metres_ew_ns": [
+     370,
+     748
+    ]
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       75.8448811,
+       22.6988671
+      ],
+      [
+       75.8466738,
+       22.6986555
+      ],
+      [
+       75.8471704,
+       22.6986555
+      ],
+      [
+       75.8474752,
+       22.6987527
+      ],
+      [
+       75.8479192,
+       22.6989922
+      ],
+      [
+       75.8476108,
+       22.6993002
+      ],
+      [
+       75.8473789,
+       22.6998693
+      ],
+      [
+       75.8474413,
+       22.7006827
+      ],
+      [
+       75.8474376,
+       22.7009222
+      ],
+      [
+       75.8475053,
+       22.7012832
+      ],
+      [
+       75.847795,
+       22.7017241
+      ],
+      [
+       75.8481186,
+       22.7019393
+      ],
+      [
+       75.8483783,
+       22.7031403
+      ],
+      [
+       75.8484798,
+       22.7039317
+      ],
+      [
+       75.8483256,
+       22.7045322
+      ],
+      [
+       75.8480341,
+       22.7054223
+      ],
+      [
+       75.8478097,
+       22.7053259
+      ],
+      [
+       75.8474464,
+       22.705253
+      ],
+      [
+       75.8471247,
+       22.7052456
+      ],
+      [
+       75.8468356,
+       22.7052521
+      ],
+      [
+       75.8455795,
+       22.7052959
+      ],
+      [
+       75.8452527,
+       22.7016824
+      ],
+      [
+       75.8449418,
+       22.6993722
+      ],
+      [
+       75.8448811,
+       22.6988671
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Khajrana Ganesh Mandir",
+    "zone": "later",
+    "lat": 22.7312255,
+    "lon": 75.908126,
+    "osm": "node/11690381789",
+    "metres_east_of_rajwada": 5480,
+    "metres_north_of_rajwada": 1461,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     75.908126,
+     22.7312255
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Indore Junction",
+    "zone": "later",
+    "lat": 22.7170064,
+    "lon": 75.8684722,
+    "osm": "node/560706957",
+    "metres_east_of_rajwada": 1408,
+    "metres_north_of_rajwada": -111,
+    "bbox_metres_ew_ns": null
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     75.8684722,
+     22.7170064
+    ]
+   }
+  }
+ ]
+}

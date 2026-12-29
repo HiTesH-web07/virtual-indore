@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import rajwadaOsm from './rajwada-osm.json';
 
 export interface Collider { minX: number; maxX: number; minZ: number; maxZ: number }
 export const cityColliders: Collider[] = [];
@@ -868,6 +869,359 @@ function ApolloTower() {
   );
 }
 
+function GlassFacade({ position, size, color = '#1e3a5f', rotationY = 0 }: { position: [number, number, number]; size: [number, number, number]; color?: string; rotationY?: number }) {
+  const cols = Math.max(3, Math.floor(size[0] / 2.2));
+  const rows = Math.max(2, Math.floor(size[1] / 3));
+  const panes: BoxInstance[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    panes.push({ position: [-size[0] / 2 + (c + 0.5) * (size[0] / cols), -size[1] / 2 + (r + 0.5) * (size[1] / rows), size[2] / 2 + 0.06], size: [size[0] / cols - 0.28, size[1] / rows - 0.34, 0.08] });
+  }
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={size} />
+        <meshStandardMaterial color="#e8e4da" roughness={0.82} />
+      </mesh>
+      <InstancedBoxes items={panes} color={color} roughness={0.22} metalness={0.28} castShadow={false} />
+    </group>
+  );
+}
+
+function ShopRow({ position, rotationY = 0, shops }: { position: [number, number, number]; rotationY?: number; shops: Array<[string, string]> }) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {shops.map(([label, color], i) => (
+        <group key={label} position={[(i - (shops.length - 1) / 2) * 4.6, 0, 0]}>
+          <mesh position={[0, 1.55, 0]}>
+            <planeGeometry args={[4.3, 3.1]} />
+            <meshStandardMaterial color="#16202e" roughness={0.35} metalness={0.2} />
+          </mesh>
+          <Sign position={[0, 3.55, 0.12]} title={label} width={4.2} background={color} poles={false} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/* Vijay Nagar Square: C21 Mall, Malhar Mega Mall, Apollo Premier glass
+   volumes, the green overhead direction sign and Scheme 54 offices. */
+function VijayNagar() {
+  return (
+    <group>
+      {/* C21 Mall — broad low mall block with cinema signage, west side */}
+      <group position={[-52, 0, -30]}>
+        <mesh position={[0, 6, 0]} castShadow receiveShadow>
+          <boxGeometry args={[14, 12, 18]} />
+          <meshStandardMaterial color="#d8cfc0" roughness={0.85} />
+        </mesh>
+        <mesh position={[7.06, 7.5, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[17, 6]} />
+          <meshStandardMaterial color="#24344d" roughness={0.3} metalness={0.25} />
+        </mesh>
+        <Sign position={[7.25, 11.2, 0]} rotationY={Math.PI / 2} title="C21 MALL" subtitle="Vijay Nagar" width={11} background="#7c2d12" poles={false} />
+        <Sign position={[7.25, 4.4, -4]} rotationY={Math.PI / 2} title="CINEMA" width={6} background="#111827" poles={false} />
+        <Sign position={[7.25, 4.4, 4]} rotationY={Math.PI / 2} title="FOOD COURT" width={7} background="#065f46" poles={false} />
+      </group>
+      {/* Malhar Mega Mall — taller slab with vertical sign band, north side */}
+      <group position={[-36, 0, -50]}>
+        <mesh position={[0, 9, 0]} castShadow receiveShadow>
+          <boxGeometry args={[18, 18, 10]} />
+          <meshStandardMaterial color="#cfd6dd" roughness={0.82} />
+        </mesh>
+        <mesh position={[0, 10, 5.06]}>
+          <planeGeometry args={[16.5, 12]} />
+          <meshStandardMaterial color="#1d3557" roughness={0.28} metalness={0.28} />
+        </mesh>
+        <Sign position={[0, 17.2, 5.25]} title="MALHAR MEGA MALL" width={15} background="#1e3a8a" poles={false} />
+        <Sign position={[-5, 3.4, 5.25]} title="SHOPPING" width={7} background="#9d174d" poles={false} />
+        <Sign position={[5, 3.4, 5.25]} title="DINING" width={7} background="#92400e" poles={false} />
+      </group>
+      {/* Apollo Premier — stacked cantilevered blue-glass volumes at the square */}
+      <group position={[-19, 0, -42]}>
+        <GlassFacade position={[0, 5, 0]} size={[12, 10, 10]} color="#2563eb" />
+        <GlassFacade position={[-1.2, 13.5, 0]} size={[13.5, 7, 11]} color="#1d4ed8" />
+        <GlassFacade position={[0.8, 20.5, 0]} size={[11, 7, 10]} color="#3b82f6" />
+        <Sign position={[0, 25.2, 5.4]} title="APOLLO PREMIER" subtitle="Scheme 54, Vijay Nagar" width={12} background="#0f2a4a" poles={false} />
+        <ShopRow position={[0, 0, 5.25]} shops={[['CROMA', '#0f766e'], ['CAFÉ', '#7c2d12']]} />
+      </group>
+      {/* Scheme 54 office slabs */}
+      <GlassFacade position={[-52, 11, -12]} size={[12, 22, 10]} color="#31556b" rotationY={Math.PI / 2} />
+      <GlassFacade position={[-20, 8, -14]} size={[10, 16, 9]} color="#475569" />
+      <Sign position={[-20, 17.2, -9.3]} title="SCHEME 54" subtitle="Offices · Vijay Nagar" width={9} background="#123c69" poles={false} />
+      {/* Green overhead direction sign, as at the real square */}
+      <group position={[-34, 0, -37]}>
+        <InstancedCylinders items={[-7, 7].map((x) => ({ position: [x, 3.4, 0] as [number, number, number], size: [0.28, 6.8, 0.28] as [number, number, number] }))} color="#374151" roughness={0.6} segments={8} />
+        <Sign position={[0, 7.6, 0]} title="VIJAY NAGAR SQUARE" subtitle="Bhawarkua · Scheme No. 54" width={16} background="#14532d" poles={false} />
+      </group>
+      <Car position={[-40, 0, -22]} rotationY={Math.PI / 2} color="#f8fafc" />
+      <Car position={[-27, 0, -24]} rotationY={-Math.PI / 2} color="#1d4ed8" />
+      <AutoRickshaw position={[-34, 0, -33]} rotationY={0.4} />
+    </group>
+  );
+}
+
+/* High Street Apollo, Scheme 78 / AB Road: G+2 glass retail boxes, tensile
+   APOLLO canopy, sky bridge, Zudio-style anchor store, landscaped plaza. */
+function HighStreetApollo() {
+  return (
+    <group position={[-38, 0, -62]} scale={1.35}>
+      <GlassFacade position={[-9, 6, 0]} size={[13, 12, 9]} color="#17263d" />
+      <GlassFacade position={[9, 6, 0]} size={[13, 12, 9]} color="#1e3a5f" />
+      <Sign position={[-9, 10.6, 4.65]} title="ZUDIO" width={8} background="#111827" poles={false} />
+      <Sign position={[9, 10.6, 4.65]} title="HIGH STREET" width={10} background="#f8fafc" poles={false} />
+      <ShopRow position={[-9, 0, 4.65]} shops={[['SKECHERS', '#1e3a8a'], ['PINCODE', '#7c2d12']]} />
+      <ShopRow position={[9, 0, 4.65]} shops={[['HALDIRAM’S', '#991b1b'], ['COFFEE', '#065f46']]} />
+      {/* Sky bridge between the two retail boxes */}
+      <mesh position={[0, 9.2, 1.5]} castShadow>
+        <boxGeometry args={[6.5, 2.2, 3]} />
+        <meshStandardMaterial color="#93c5fd" roughness={0.25} metalness={0.3} transparent opacity={0.85} />
+      </mesh>
+      {/* Tensile canopy with APOLLO lettering */}
+      <group position={[0, 0, 10]}>
+        <InstancedCylinders items={[[-6, -2.5], [6, -2.5], [-6, 2.5], [6, 2.5]].map(([x, z]) => ({ position: [x, 3.6, z] as [number, number, number], size: [0.3, 7.2, 0.3] as [number, number, number] }))} color="#f1f5f9" roughness={0.5} segments={8} />
+        <mesh position={[0, 7.6, 0]} rotation={[0.16, 0, 0]} castShadow>
+          <coneGeometry args={[8.5, 2.6, 4]} />
+          <meshStandardMaterial color="#f5e6c8" roughness={0.85} />
+        </mesh>
+        <Sign position={[0, 6.4, 3.4]} title="APOLLO" subtitle="High Street · Scheme 78" width={11} background="#92400e" poles={false} />
+      </group>
+      <Hedge position={[0, 0, 15.5]} length={17} />
+      <Planter position={[-7, 0, 13.5]} color="#db2777" />
+      <Planter position={[7, 0, 13.5]} color="#ea580c" />
+    </group>
+  );
+}
+
+/* The Hub, Scheme 78-II near Vijay Nagar: glass showroom/office block with
+   coworking and café signage. */
+function TheHub() {
+  return (
+    <group position={[-56, 0, -52]} scale={1.3}>
+      <GlassFacade position={[0, 8, 0]} size={[13, 16, 11]} color="#164e63" rotationY={Math.PI / 2} />
+      <mesh position={[0, 16.6, 0]} castShadow>
+        <boxGeometry args={[13.8, 1.2, 11.8]} />
+        <meshStandardMaterial color="#0f2a4a" roughness={0.7} />
+      </mesh>
+      <Sign position={[6.85, 14.8, 0]} rotationY={Math.PI / 2} title="THE HUB" subtitle="Scheme 78-II · Vijay Nagar" width={11} background="#0f2a4a" poles={false} />
+      <Sign position={[6.85, 4.2, -3]} rotationY={Math.PI / 2} title="COWORK" width={6.5} background="#b45309" poles={false} />
+      <Sign position={[6.85, 4.2, 3]} rotationY={Math.PI / 2} title="THE CRUSH COFFEE" width={7.5} background="#3f2a1d" poles={false} />
+      <Planter position={[8.5, 0, -4]} color="#0f766e" />
+      <Planter position={[8.5, 0, 4]} color="#2563eb" />
+    </group>
+  );
+}
+
+/* New Palasia: mixed commercial-residential streets, curved blue-glass
+   building, café rows, coaching/hostel signboards, parked bikes, wires. */
+function NewPalasia() {
+  const bikes: BoxInstance[] = Array.from({ length: 8 }, (_, i) => ({
+    position: [24 + i * 2.6, 0.55, -11.5] as [number, number, number],
+    size: [0.55, 1.1, 1.7] as [number, number, number],
+    rotation: [0, 0.25, 0] as [number, number, number],
+  }));
+  const wirePosts: BoxInstance[] = [20, 34, 48].map((x) => ({ position: [x, 4.2, -12.5] as [number, number, number], size: [0.24, 8.4, 0.24] as [number, number, number] }));
+  return (
+    <group>
+      {/* Curved blue-glass commercial building */}
+      <group position={[52, 0, -28]}>
+        <mesh position={[0, 10, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[8.5, 8.5, 20, 28, 1, false, Math.PI * 0.55, Math.PI * 0.9]} />
+          <meshStandardMaterial color="#2563eb" roughness={0.24} metalness={0.3} />
+        </mesh>
+        <mesh position={[2.5, 10, 0]} castShadow>
+          <boxGeometry args={[9, 20, 15]} />
+          <meshStandardMaterial color="#e8e4da" roughness={0.85} />
+        </mesh>
+        <Sign position={[-6.8, 18.6, 0]} rotationY={-Math.PI / 2} title="NEW PALASIA" subtitle="MG Road side" width={11} background="#1e3a8a" poles={false} />
+      </group>
+      {/* Café / startup street rows */}
+      <group position={[34, 0, -47]}>
+        <mesh position={[0, 7.5, 0]} castShadow receiveShadow>
+          <boxGeometry args={[26, 15, 10]} />
+          <meshStandardMaterial color="#e6d7c3" roughness={0.88} />
+        </mesh>
+        <InstancedBoxes
+          items={Array.from({ length: 16 }, (_, i) => ({ position: [-11 + (i % 8) * 3.1, 6 + Math.floor(i / 8) * 4.2, 5.06] as [number, number, number], size: [1.9, 2.6, 0.08] as [number, number, number] }))}
+          color="#334155" roughness={0.35} metalness={0.15} castShadow={false}
+        />
+        <ShopRow position={[0, 0, 5.2]} shops={[['CAFÉ', '#7c2d12'], ['STARTUP HUB', '#312e81'], ['BAKERY', '#9d174d'], ['BOOKS', '#065f46']]} />
+        <Sign position={[0, 14.2, 5.25]} title="PALASIA CAFÉ STREET" width={15} background="#5b2333" poles={false} />
+      </group>
+      {/* Coaching / hostel / PG signboard block, very New Palasia */}
+      <group position={[20, 0, -30]}>
+        <mesh position={[0, 8, 0]} castShadow receiveShadow>
+          <boxGeometry args={[10, 16, 14]} />
+          <meshStandardMaterial color="#d9c8ae" roughness={0.9} />
+        </mesh>
+        <InstancedBoxes
+          items={Array.from({ length: 12 }, (_, i) => ({ position: [5.06, 3.5 + Math.floor(i / 3) * 3.6, -4.5 + (i % 3) * 4.5] as [number, number, number], size: [0.08, 2.2, 2.6] as [number, number, number] }))}
+          color="#475569" roughness={0.4} castShadow={false}
+        />
+        <Sign position={[5.25, 13.8, 0]} rotationY={Math.PI / 2} title="COACHING" subtitle="Classes · New Palasia" width={9} background="#b45309" poles={false} />
+        <Sign position={[5.25, 10.6, 0]} rotationY={Math.PI / 2} title="HOSTEL · PG" width={8} background="#14532d" poles={false} />
+        <Sign position={[5.25, 7.4, 0]} rotationY={Math.PI / 2} title="XEROX · PRINT" width={8} background="#1d4ed8" poles={false} />
+      </group>
+      <GlassFacade position={[52, 8, -10]} size={[12, 16, 9]} color="#31556b" rotationY={Math.PI / 2} />
+      <GlassFacade position={[22, 6.5, -14]} size={[9, 13, 8]} color="#6b4c5e" />
+      {/* Parked bikes, overhead wires, black-white curb */}
+      <InstancedBoxes items={bikes} color="#1f2937" roughness={0.55} metalness={0.25} />
+      <InstancedBoxes items={wirePosts} color="#4b3626" roughness={0.9} />
+      <StringLights from={[20, 8.2, -12.5]} to={[34, 8.2, -12.5]} sag={0.7} />
+      <StringLights from={[34, 8.2, -12.5]} to={[48, 8.2, -12.5]} sag={0.7} />
+      <InstancedBoxes
+        items={Array.from({ length: 12 }, (_, i) => ({ position: [20 + i * 2.6, 0.28, -10.2] as [number, number, number], size: [2.4, 0.56, 0.4] as [number, number, number] })).filter((_, i) => i % 2 === 0)}
+        color="#f8fafc" roughness={0.85}
+      />
+      <InstancedBoxes
+        items={Array.from({ length: 12 }, (_, i) => ({ position: [20 + i * 2.6, 0.28, -10.2] as [number, number, number], size: [2.4, 0.56, 0.4] as [number, number, number] })).filter((_, i) => i % 2 === 1)}
+        color="#111827" roughness={0.85}
+      />
+    </group>
+  );
+}
+
+/* Real Rajwada surroundings from OpenStreetMap (ODbL): actual road layout
+   (Jawahar Marg, MG Road, Sarafa Street...) and building footprints,
+   compressed to city scale around the hand-modelled Rajwada landmark. */
+function OsmRajwada() {
+  const { buildings, roofs, roads } = useMemo(() => {
+    const scale = 0.11;
+    const originZ = 38;
+    const palette = ['#cbb79b', '#b99f7f', '#d8c6a8', '#a98f73', '#c4a484'];
+    const byColor = new Map<string, BoxInstance[]>();
+    const roofs: BoxInstance[] = [];
+    const roads: BoxInstance[] = [];
+    for (const road of rajwadaOsm.roads) {
+      for (let i = 0; i + 1 < road.p.length; i++) {
+        const [x1, z1] = road.p[i];
+        const [x2, z2] = road.p[i + 1];
+        const mx = ((x1 + x2) / 2) * scale;
+        const mz = originZ + ((z1 + z2) / 2) * scale;
+        if (Math.hypot(mx, mz - 18) < 24) continue; // keep plaza clear
+        const length = Math.hypot(x2 - x1, z2 - z1) * scale;
+        if (length < 0.4) continue;
+        roads.push({
+          position: [mx, 0.045, mz],
+          size: [Math.max(0.7, road.w * scale), 0.03, length + 0.4],
+          rotation: [0, Math.atan2(x2 - x1, z2 - z1), 0],
+        });
+      }
+    }
+    rajwadaOsm.buildings.forEach((building, index) => {
+      const xs = building.p.map((point) => point[0]);
+      const zs = building.p.map((point) => point[1]);
+      const cx = ((Math.min(...xs) + Math.max(...xs)) / 2) * scale;
+      const cz = originZ + ((Math.min(...zs) + Math.max(...zs)) / 2) * scale;
+      if (Math.hypot(cx, cz - 18) < 26) return; // plaza + landmark clear
+      if (Math.abs(cx) > 66 || cz < -8 || cz > 72) return;
+      const width = Math.max(1.2, (Math.max(...xs) - Math.min(...xs)) * scale);
+      const depth = Math.max(1.2, (Math.max(...zs) - Math.min(...zs)) * scale);
+      const height = Math.max(2.6, building.h * 0.42);
+      const color = palette[index % palette.length];
+      const list = byColor.get(color) ?? [];
+      list.push({ position: [cx, height / 2, cz], size: [width, height, depth] });
+      byColor.set(color, list);
+      roofs.push({ position: [cx, height + 0.14, cz], size: [width + 0.24, 0.28, depth + 0.24] });
+      addCollider(cx, cz, width, depth);
+    });
+    return { buildings: byColor, roofs, roads };
+  }, []);
+  return (
+    <group>
+      <InstancedBoxes items={roads} color="#2b3242" roughness={0.94} castShadow={false} />
+      {[...buildings.entries()].map(([color, items]) => (
+        <InstancedBoxes key={color} items={items} color={color} roughness={0.92} />
+      ))}
+      <InstancedBoxes items={roofs} color="#6b4a35" roughness={0.9} />
+    </group>
+  );
+}
+
+
+function PortalRings() {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (ref.current) ref.current.rotation.y = clock.elapsedTime * 0.25;
+  });
+  const spawns: Array<[number, number]> = [[0, 9.5], [-34, -19], [34, -15], [0, -47], [-38, -51], [-44, -43]];
+  return (
+    <group>
+      {spawns.map(([x, z]) => (
+        <group key={`${x}-${z}`} position={[x, 0.06, z]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[2.1, 2.45, 48]} />
+            <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+            <circleGeometry args={[2.1, 48]} />
+            <meshBasicMaterial color="#fbbf24" transparent opacity={0.14} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/* Indore street life: Sarafa night-market stalls, poha-jalebi carts,
+   Hindi signboards — the details that make it feel like Indore. */
+function FoodStall({ position, rotationY = 0, title, subtitle, color }: {
+  position: [number, number, number]; rotationY?: number; title: string; subtitle: string; color: string;
+}) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0.55, 0]} castShadow>
+        <boxGeometry args={[3.2, 1.1, 1.6]} />
+        <meshStandardMaterial color="#8a5a3b" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 1.16, 0]}>
+        <boxGeometry args={[3.4, 0.1, 1.8]} />
+        <meshStandardMaterial color="#d6c7a8" roughness={0.7} />
+      </mesh>
+      {[-1.45, 1.45].map((x) => (
+        <mesh key={x} position={[x, 1.7, -0.7]}>
+          <cylinderGeometry args={[0.05, 0.05, 2.3, 8]} />
+          <meshStandardMaterial color="#475569" metalness={0.4} roughness={0.5} />
+        </mesh>
+      ))}
+      <mesh position={[0, 2.95, 0]} rotation={[0.18, 0, 0]} castShadow>
+        <boxGeometry args={[3.8, 0.08, 2.3]} />
+        <meshStandardMaterial color={color} roughness={0.8} />
+      </mesh>
+      {[-1, -0.33, 0.33, 1].map((x) => (
+        <mesh key={x} position={[x, 1.38, 0.45]}>
+          <cylinderGeometry args={[0.3, 0.34, 0.34, 14]} />
+          <meshStandardMaterial color="#c0c8d4" metalness={0.65} roughness={0.35} />
+        </mesh>
+      ))}
+      <Sign position={[0, 2.35, 0.95]} title={title} subtitle={subtitle} width={3.4} background={color} poles={false} />
+      <pointLight position={[0, 2.4, 0.8]} intensity={6} distance={7} color="#ffd9a0" />
+    </group>
+  );
+}
+
+function StreetLife() {
+  return (
+    <group>
+      {/* Sarafa night market row, east of Rajwada plaza */}
+      <FoodStall position={[17, 0, 14]} rotationY={-Math.PI / 2} title="सराफा चौपाटी" subtitle="Sarafa Night Market" color="#b91c1c" />
+      <FoodStall position={[17, 0, 20]} rotationY={-Math.PI / 2} title="पोहा जलेबी" subtitle="Indore Breakfast" color="#d97706" />
+      <FoodStall position={[17, 0, 26]} rotationY={-Math.PI / 2} title="गराडू चाट" subtitle="Sarafa Special" color="#15803d" />
+      <FoodStall position={[-17, 0, 17]} rotationY={Math.PI / 2} title="शिकंजी" subtitle="Rajwada Chowk" color="#0369a1" />
+      <FoodStall position={[-17, 0, 23]} rotationY={Math.PI / 2} title="भुट्टे का कीस" subtitle="Indori Street Food" color="#a16207" />
+      {/* Vijay Nagar square chai / snacks */}
+      <FoodStall position={[-27, 0, -24]} rotationY={0.5} title="चाय सुट्टा" subtitle="Vijay Nagar Square" color="#7c2d12" />
+      <FoodStall position={[-41, 0, -24]} rotationY={-0.5} title="मोमोज़" subtitle="Scheme 54" color="#9d174d" />
+      {/* New Palasia cafe street carts */}
+      <FoodStall position={[27, 0, -20]} rotationY={0.4} title="कॉफ़ी" subtitle="New Palasia" color="#44403c" />
+      <FoodStall position={[41, 0, -20]} rotationY={-0.4} title="सैंडविच" subtitle="Palasia Café Street" color="#065f46" />
+      {/* Hindi district signboards */}
+      <Sign position={[10, 5.2, 4]} title="राजवाड़ा" subtitle="Rajwada · Indore" width={9} background="#7c2d12" />
+      <Sign position={[-34, 5.2, -12]} title="विजय नगर" subtitle="Vijay Nagar" width={9} background="#14532d" />
+      <Sign position={[34, 5.2, -9]} title="न्यू पलासिया" subtitle="New Palasia" width={9} background="#831843" />
+    </group>
+  );
+}
+
 export function City({ quality = 'high' }: { quality?: 'low' | 'high' }) {
   const surfaces = useMemo(() => ({
     plaza: surfaceTexture('plaza'),
@@ -897,28 +1251,40 @@ export function City({ quality = 'high' }: { quality?: 'low' | 'high' }) {
       addCollider(x, z, width, depth);
     };
 
-    // Vijay Nagar corporate district.
-    const vijay: Array<[number, number, number, number, number]> = [
-      [-52, -16, 12, 10, 22], [-52, -31, 13, 11, 30], [-52, -47, 12, 10, 25],
-      [-38, -48, 12, 10, 34], [-22, -47, 11, 10, 24], [-20, -16, 10, 9, 18],
-      [-36, -13, 11, 8, 15], [-24, -31, 9, 9, 27],
-    ];
-    vijay.forEach(([x, z, w, d, h], i) => add(x, z, w, d, h, i));
+    // Landmark districts (hand-modelled components below).
+    addCollider(-52, -30, 14, 18);   // C21 Mall
+    addCollider(-36, -50, 18, 10);   // Malhar Mega Mall
+    addCollider(-19, -42, 14, 12);   // Apollo Premier
+    addCollider(-52, -12, 12, 10);
+    addCollider(-20, -14, 10, 9);
+    addCollider(-47, -62, 13, 9);    // High Street Apollo west box
+    addCollider(-29, -62, 13, 9);    // High Street Apollo east box
+    addCollider(-56, -52, 13, 11);   // The Hub
+    addCollider(52, -28, 16, 17);    // New Palasia curved glass
+    addCollider(34, -47, 26, 10);    // Palasia cafe street
+    addCollider(20, -30, 10, 14);    // coaching/hostel block
+    addCollider(52, -10, 12, 9);
+    addCollider(22, -14, 9, 8);
+    // Street props: character must not walk through vehicles/stalls/furniture.
+    const car = (x: number, z: number, sideways = false) => addCollider(x, z, sideways ? 4.4 : 2.2, sideways ? 2.2 : 4.4);
+    const auto = (x: number, z: number, sideways = false) => addCollider(x, z, sideways ? 3.2 : 1.8, sideways ? 1.8 : 3.2);
+    car(-11.5, 10.5, true); car(11.5, 10.5, true);
+    car(-40, -22, true); car(-27, -24, true); auto(-34, -33);
+    car(-3.6, -18); car(3.6, -34); car(-28, -1.2, true); car(30, -6.8, true);
+    auto(3.7, 8); auto(-18, -6.7, true); auto(18, -1.3, true);
+    const stall = (x: number, z: number, sideways = false) => addCollider(x, z, sideways ? 2.2 : 3.6, sideways ? 3.6 : 2.2);
+    stall(17, 14, true); stall(17, 20, true); stall(17, 26, true); stall(-17, 17, true); stall(-17, 23, true);
+    stall(-27, -24); stall(-41, -24); stall(27, -20); stall(41, -20);
+    const bench = (x: number, z: number, sideways = false) => addCollider(x, z, sideways ? 1 : 2.6, sideways ? 2.6 : 1);
+    bench(-11, 20, true); bench(11, 20, true); bench(-8, 29); bench(8, 29);
+    bench(-34, -18); bench(-28, -38, true); bench(-10, -50, true); bench(10, -50, true);
+    const planter = (x: number, z: number) => addCollider(x, z, 3.2, 1.6);
+    planter(-7, 13.5); planter(7, 13.5); planter(8.5, -4); planter(8.5, 4);
+    planter(-15, 15); planter(15, 15); planter(-15, 24); planter(15, 24);
+    planter(-42, -18); planter(-26, -18); planter(23, -24); planter(45, -24);
+    planter(-7, -55); planter(7, -55);
 
-    // New Palasia startup and cafe street.
-    const palasia: Array<[number, number, number, number, number]> = [
-      [52, -14, 12, 10, 19], [52, -29, 13, 11, 27], [52, -45, 12, 10, 23],
-      [38, -47, 12, 10, 31], [22, -46, 11, 10, 21], [20, -14, 10, 9, 16],
-      [36, -12, 11, 8, 14], [24, -30, 9, 9, 24],
-    ];
-    palasia.forEach(([x, z, w, d, h], i) => add(x, z, w, d, h, i + 2));
 
-    // Lower heritage-market buildings around Rajwada.
-    const rajwada: Array<[number, number, number, number, number]> = [
-      [-28, 30, 12, 9, 11], [-43, 28, 13, 10, 14], [28, 30, 12, 9, 12],
-      [43, 28, 13, 10, 15], [-48, 8, 12, 10, 13], [48, 8, 12, 10, 13],
-    ];
-    rajwada.forEach(([x, z, w, d, h], i) => add(x, z, w, d, h, i + 1));
     return specs;
   }, []);
 
@@ -985,12 +1351,19 @@ export function City({ quality = 'high' }: { quality?: 'low' | 'high' }) {
         color="#c3cad4" map={surfaces.pavement} roughness={0.96} castShadow={false}
       />
 
+      <PortalRings />
+      <StreetLife />
+      <OsmRajwada />
       <Rajwada />
       <ApolloTower />
+      <VijayNagar />
+      <HighStreetApollo />
+      <TheHub />
+      <NewPalasia />
       <BuildingsInstanced specs={buildings} textures={textures} />
 
-      <Sign position={[-34, 7.5, -7]} title="VIJAY NAGAR" subtitle="Corporate District · Referral Hours" width={17} background="#123c69" />
-      <Sign position={[34, 7.5, -7]} title="NEW PALASIA" subtitle="Startups · Cafés · Collaborators" width={17} background="#5b2333" />
+      <Sign position={[-34, 6.5, -56]} title="VIJAY NAGAR" subtitle="Corporate District · Referral Hour" width={15} background="#123c69" />
+      <Sign position={[34, 6.5, -56]} title="NEW PALASIA" subtitle="Startups · Cafés · Collaborators" width={15} background="#5b2333" />
       <Sign position={[-15, 5.8, -43]} rotationY={0.45} title="HIRING BOARD" subtitle="Open roles across Indore" width={11} background="#14532d" />
       <Sign position={[15, 5.8, -43]} rotationY={-0.45} title="NETWORKING" subtitle="Meet · Connect · Grow" width={11} background="#312e81" />
 

@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 
 export interface MailResult { delivered: boolean; devCode?: string }
 
-const exposeDevCodes = process.env.EXPOSE_DEV_CODES === '1' || process.env.NODE_ENV !== 'production';
+const exposeDevCodes = process.env.EXPOSE_DEV_CODES === '1';
 
 export async function sendAuthEmail(email: string, subject: string, text: string, code?: string): Promise<MailResult> {
   const host = process.env.SMTP_HOST;

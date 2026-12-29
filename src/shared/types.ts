@@ -47,7 +47,7 @@ export interface CurrentUser extends PublicProfile {
   isAdmin: boolean;
 }
 
-export type DistrictId = 'rajwada' | 'vijay-nagar' | 'new-palasia' | 'apollo-tower';
+export type DistrictId = 'rajwada' | 'vijay-nagar' | 'new-palasia' | 'apollo-tower' | 'high-street-apollo' | 'the-hub';
 
 export interface Job {
   id: string;
@@ -183,6 +183,8 @@ export const districtLabels: Record<DistrictId, string> = {
   'vijay-nagar': 'Vijay Nagar',
   'new-palasia': 'New Palasia',
   'apollo-tower': 'Apollo Tower',
+  'high-street-apollo': 'High Street Apollo',
+  'the-hub': 'The Hub',
 };
 
 export const districtCenters: Record<DistrictId, [number, number, number]> = {
@@ -190,6 +192,8 @@ export const districtCenters: Record<DistrictId, [number, number, number]> = {
   'vijay-nagar': [-34, 0, -28],
   'new-palasia': [34, 0, -24],
   'apollo-tower': [0, 0, -48],
+  'high-street-apollo': [-38, 0, -62],
+  'the-hub': [-56, 0, -52],
 };
 
 /** Collision-free arrival points. These are deliberately separate from district centres. */
@@ -198,6 +202,8 @@ export const districtSpawns: Record<DistrictId, [number, number, number]> = {
   'vijay-nagar': [-34, 0, -19],
   'new-palasia': [34, 0, -15],
   'apollo-tower': [0, 0, -47],
+  'high-street-apollo': [-38, 0, -51],
+  'the-hub': [-44, 0, -43],
 };
 
 export function districtForPosition(x: number, z: number): DistrictId {

@@ -18,11 +18,16 @@ const app = Fastify({
   bodyLimit: 1024 * 1024,
   // Never trust arbitrary X-Forwarded-For. Configure the actual deployment proxy:
   // TRUSTED_PROXY_IPS=10.0.0.1,10.0.0.2 or TRUST_PROXY_HOPS=1 for exactly one known proxy hop.
+  // Embarko serves the app behind exactly one proxy hop, so production
+  // defaults to trusting 1 hop; override with TRUST_PROXY_HOPS / TRUSTED_PROXY_IPS.
+  // Without this every visitor shares the proxy IP and one rate-limit bucket.
   trustProxy: process.env.TRUSTED_PROXY_IPS
     ? process.env.TRUSTED_PROXY_IPS.split(',').map((item) => item.trim()).filter(Boolean)
     : process.env.TRUST_PROXY_HOPS
       ? (_address: string, hop: number) => hop < Number(process.env.TRUST_PROXY_HOPS)
-      : false,
+      : isProduction
+        ? (_address: string, hop: number) => hop < 1
+        : false,
 });
 
 await app.register(cookie);
@@ -48,7 +53,7 @@ if (existsSync(clientDir)) {
     },
   });
   app.setNotFoundHandler((request, reply) => {
-    if (request.url.startsWith('/api/') || request.url.startsWith('/socket.io/')) {
+    if (request.url.startsWith('/api/') || request.url.startsWith('/socket.io/') || request.url.startsWith('/models/') || request.url.startsWith('/assets/')) {
       return reply.code(404).send({ error: 'Not found.' });
     }
     return reply.header('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile('index.html', { cacheControl: false });

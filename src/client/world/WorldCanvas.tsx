@@ -28,16 +28,37 @@ interface WorldCanvasProps {
 }
 
 
+
+/** Daylight from Indore's real clock (Asia/Kolkata), ?time=HH:MM override. */
+export function indoreDaylight() {
+  const override = new URLSearchParams(window.location.search).get('time');
+  let hour: number;
+  if (override && /^\d{1,2}:\d{2}$/.test(override)) {
+    const [h, m] = override.split(':').map(Number);
+    hour = h + m / 60;
+  } else {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
+    const h = Number(parts.find((part) => part.type === 'hour')?.value ?? 12);
+    const m = Number(parts.find((part) => part.type === 'minute')?.value ?? 0);
+    hour = h + m / 60;
+  }
+  if (hour >= 7 && hour < 16.5) return { phase: 'day', top: '#5fb6e8', horizon: '#cfe8f5', fog: '#d7e6ee', sun: '#fff3c4', light: 3.05, hemi: 1.28, exposure: 1.16 };
+  if (hour >= 16.5 && hour < 19) return { phase: 'dusk', top: '#7a6bb5', horizon: '#f7b267', fog: '#e8c9a3', sun: '#ffb26b', light: 2.6, hemi: 1.05, exposure: 1.12 };
+  if (hour >= 5.5 && hour < 7) return { phase: 'dawn', top: '#8fb8dd', horizon: '#f9d9b8', fog: '#e6d3bd', sun: '#ffd9a0', light: 2.4, hemi: 1.0, exposure: 1.1 };
+  return { phase: 'night', top: '#0b1026', horizon: '#2b3358', fog: '#1c2340', sun: '#93a7ff', light: 0.85, hemi: 0.55, exposure: 1.02 };
+}
+
 function SkyDome() {
+  const day = useMemo(indoreDaylight, []);
   const material = useMemo(() => new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      topColor: { value: new THREE.Color('#5fb6e8') },
-      horizonColor: { value: new THREE.Color('#f7d9a8') },
+      topColor: { value: new THREE.Color(day.top) },
+      horizonColor: { value: new THREE.Color(day.horizon) },
       bottomColor: { value: new THREE.Color('#8a6a52') },
       sunDirection: { value: new THREE.Vector3(-0.62, 0.42, -0.5).normalize() },
-      sunColor: { value: new THREE.Color('#fff3c4') },
+      sunColor: { value: new THREE.Color(day.sun) },
     },
     vertexShader: `
       varying vec3 vWorldDirection;
@@ -64,7 +85,7 @@ function SkyDome() {
         gl_FragColor = vec4(sky, 1.0);
       }
     `,
-  }), []);
+  }), [day]);
   return (
     <mesh material={material} renderOrder={-10}>
       <sphereGeometry args={[240, 40, 24]} />
@@ -107,8 +128,9 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
   const { camera, gl } = useThree();
   const keys = useRef(new Set<string>());
   const position = useRef(new THREE.Vector3(...districtSpawns[user.district]));
-  const rotation = useRef(Math.PI);
-  const yaw = useRef(Math.PI);
+  const initialYaw = user.district === 'rajwada' ? Math.PI : 0;
+  const rotation = useRef(initialYaw);
+  const yaw = useRef(initialYaw);
   const pitch = useRef(0.24);
   const distance = useRef(21);
   const dragging = useRef(false);
@@ -116,6 +138,7 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
   const lastEmit = useRef(0);
   const lastRender = useRef(0);
   const wasMoving = useRef(false);
+  const velocity = useRef(new THREE.Vector2(0, 0));
   const mobileRef = useRef(mobileVector);
   mobileRef.current = mobileVector;
 
@@ -153,17 +176,27 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
     if (!teleport) return;
     const center = districtSpawns[teleport.district];
     position.current.set(center[0], 0, center[2]);
+    // Rajwada facade is north of spawn; every other landmark is south.
+    yaw.current = teleport.district === 'rajwada' ? Math.PI : 0;
+    rotation.current = yaw.current;
+    velocity.current.set(0, 0);
+    camera.position.set(
+      center[0] + Math.sin(yaw.current) * Math.cos(pitch.current) * distance.current,
+      1.55 + Math.sin(pitch.current) * distance.current,
+      center[2] + Math.cos(yaw.current) * Math.cos(pitch.current) * distance.current,
+    );
+    camera.lookAt(center[0], 1.55, center[2]);
     const movement: LocalMovement = {
       position: [center[0], 0, center[2]], rotation: rotation.current, moving: false, speed: 0, district: teleport.district,
     };
     setLocal(movement);
     onLocalMove(movement);
-  }, [teleport, onLocalMove, setLocal]);
+  }, [teleport, onLocalMove, setLocal, camera]);
 
   useEffect(() => {
     const element = gl.domElement;
     const pointerDown = (event: PointerEvent) => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
       dragging.current = true;
       lastPointer.current = { x: event.clientX, y: event.clientY };
       element.setPointerCapture(event.pointerId);
@@ -188,12 +221,15 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
     element.addEventListener('pointerup', pointerUp);
     element.addEventListener('pointercancel', pointerUp);
     element.addEventListener('wheel', wheel, { passive: true });
+    const contextMenu = (event: Event) => event.preventDefault();
+    element.addEventListener('contextmenu', contextMenu);
     return () => {
       element.removeEventListener('pointerdown', pointerDown);
       element.removeEventListener('pointermove', pointerMove);
       element.removeEventListener('pointerup', pointerUp);
       element.removeEventListener('pointercancel', pointerUp);
       element.removeEventListener('wheel', wheel);
+      element.removeEventListener('contextmenu', contextMenu);
     };
   }, [gl]);
 
@@ -203,20 +239,31 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
     if (keys.current.has('s') || keys.current.has('arrowdown')) input.y -= 1;
     if (keys.current.has('a') || keys.current.has('arrowleft')) input.x -= 1;
     if (keys.current.has('d') || keys.current.has('arrowright')) input.x += 1;
-    const moving = input.lengthSq() > 0.01;
-    const speed = moving ? (keys.current.has('shift') ? 10.5 : 6.2) : 0;
-    if (moving) {
+    const hasInput = input.lengthSq() > 0.01;
+    const targetSpeed = hasInput ? (keys.current.has('shift') ? 9.5 : 5.6) : 0;
+    const sin = Math.sin(yaw.current);
+    const cos = Math.cos(yaw.current);
+    // Camera sits at target + (sin(yaw), cos(yaw)); W is directly away, D is screen-right.
+    let wishX = 0;
+    let wishZ = 0;
+    if (hasInput) {
       input.normalize();
-      const sin = Math.sin(yaw.current);
-      const cos = Math.cos(yaw.current);
-      // Camera sits at target + (sin(yaw), cos(yaw)); W is directly away from it.
-      const worldX = -sin * input.y - cos * input.x;
-      const worldZ = -cos * input.y + sin * input.x;
-      const nextX = THREE.MathUtils.clamp(position.current.x + worldX * speed * delta, -70, 70);
-      const nextZ = THREE.MathUtils.clamp(position.current.z + worldZ * speed * delta, -70, 58);
-      if (!collides(nextX, position.current.z)) position.current.x = nextX;
-      if (!collides(position.current.x, nextZ)) position.current.z = nextZ;
-      rotation.current = Math.atan2(worldX, worldZ);
+      wishX = (-sin * input.y - cos * input.x) * targetSpeed;
+      wishZ = (-cos * input.y + sin * input.x) * targetSpeed;
+    }
+    const dampRate = hasInput ? 9 : 12;
+    const blend = 1 - Math.exp(-dampRate * Math.min(delta, 0.05));
+    velocity.current.x += (wishX - velocity.current.x) * blend;
+    velocity.current.y += (wishZ - velocity.current.y) * blend;
+    const speed = velocity.current.length();
+    const moving = speed > 0.25;
+    if (moving) {
+      const step = Math.min(delta, 0.05);
+      const nextX = THREE.MathUtils.clamp(position.current.x + velocity.current.x * step, -70, 70);
+      const nextZ = THREE.MathUtils.clamp(position.current.z + velocity.current.y * step, -70, 58);
+      if (!collides(nextX, position.current.z)) position.current.x = nextX; else velocity.current.x = 0;
+      if (!collides(position.current.x, nextZ)) position.current.z = nextZ; else velocity.current.y = 0;
+      rotation.current = Math.atan2(velocity.current.x, velocity.current.y);
     }
 
     const target = new THREE.Vector3(position.current.x, 1.55, position.current.z);
@@ -259,7 +306,7 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
 export function WorldCanvas({ user, presence, selectedId, teleport, mobileVector, quality, onSelect, onLocalMove }: WorldCanvasProps) {
   const spawn = districtSpawns[user.district];
   const [local, setLocal] = useState<LocalMovement>({
-    position: spawn, rotation: Math.PI, moving: false, speed: 0, district: user.district,
+    position: spawn, rotation: user.district === 'rajwada' ? Math.PI : 0, moving: false, speed: 0, district: user.district,
   });
   const remote = useMemo(() => presence.filter((item) => item.userId !== user.id), [presence, user.id]);
 
@@ -271,17 +318,17 @@ export function WorldCanvas({ user, presence, selectedId, teleport, mobileVector
       gl={{ antialias: false, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         (window as unknown as { __virtualIndoreRenderer?: THREE.WebGLRenderer }).__virtualIndoreRenderer = gl;
+        gl.info.autoReset = false;
         gl.shadowMap.type = THREE.PCFSoftShadowMap;
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.16;
       }}
     >
       <SkyDome />
-      <fog attach="fog" args={['#e8c9a3', 88, 215]} />
-      <hemisphereLight args={['#dbeafe', '#8a5a3b', 1.28]} />
+      {(() => { const day = indoreDaylight(); return (<><fog attach="fog" args={[day.fog, 88, 215]} /><hemisphereLight args={['#dbeafe', '#8a5a3b', day.hemi]} /></>); })()}
       <directionalLight
         position={[-46, 40, -38]}
-        intensity={3.05}
+        intensity={indoreDaylight().light}
         color="#ffe3ae"
         castShadow={quality === 'high'}
         shadow-mapSize-width={quality === 'high' ? 2048 : 1024}

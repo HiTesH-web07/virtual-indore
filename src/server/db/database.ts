@@ -271,7 +271,7 @@ export function toPublicProfile(row: UserRow): PublicProfile {
     avatar,
     isDemo: row.is_demo === 1,
     isGuest: row.is_guest === 1,
-    verifiedCompany: row.verified_company || '',
+    verifiedCompany: row.is_demo === 1 ? '' : (row.verified_company || ''),
     district: row.district,
   };
 }
@@ -283,7 +283,7 @@ export function toCurrentUser(row: UserRow): CurrentUser {
     onboardingComplete: row.onboarding_complete === 1,
     emailVerified: Boolean(row.email_verified_at),
     verifiedCompanyDomain: row.verified_company_domain || '',
-    isAdmin: row.is_admin === 1 || (process.env.ADMIN_EMAILS || '').split(',').map((item) => item.trim().toLowerCase()).includes(row.email.toLowerCase()),
+    isAdmin: Boolean(row.email_verified_at) && (row.is_admin === 1 || (process.env.ADMIN_EMAILS || '').split(',').map((item) => item.trim().toLowerCase()).includes(row.email.toLowerCase())),
   };
 }
 

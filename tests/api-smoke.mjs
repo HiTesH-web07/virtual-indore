@@ -42,7 +42,7 @@ try{
  for(let i=0;i<55;i++) await a.req(`/api/conversations/${convId}/messages`,{method:'POST',body:JSON.stringify({body:`message ${i}`})});
  r=await b.req(`/api/conversations/${convId}/messages?limit=50`); assert(r.body.messages.length===50&&r.body.messages[0].body==='message 5'&&r.body.hasMore,'latest 50 messages');
  r=await b.req(`/api/conversations/${convId}/messages?limit=50&before=${encodeURIComponent(r.body.nextBefore)}`); assert(r.body.messages.length===5&&r.body.messages[0].body==='message 0','load older messages');
- r=await admin.req('/api/auth/register',{method:'POST',body:JSON.stringify({name:'Admin',email:'admin@virtualindore.test',password:'VirtualIndore123!'})});
+ r=await admin.req('/api/auth/register',{method:'POST',body:JSON.stringify({name:'Admin',email:'admin@virtualindore.test',password:'VirtualIndore123!'})}); if(r.body.devVerificationToken){await admin.req('/api/auth/verify-email',{method:'POST',body:JSON.stringify({token:r.body.devVerificationToken})});}
  r=await a.req(`/api/users/${bId}/report`,{method:'POST',body:JSON.stringify({reason:'Smoke report'})}); assert(r.status===201||r.status===200,'report created');
  r=await admin.req('/api/admin/overview'); assert(r.body.reports?.length>=1&&r.body.jobs?.length>=1,'admin overview');
  const reportId=r.body.reports[0].id; r=await admin.req(`/api/admin/reports/${reportId}`,{method:'PATCH',body:JSON.stringify({status:'reviewed'})}); assert(r.status===200,'admin report moderation');

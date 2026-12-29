@@ -31,15 +31,24 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+const blockCache = new Map<string, Set<string>>();
 function blockedIdsFor(viewerId: string): Set<string> {
+  const cached = blockCache.get(viewerId);
+  if (cached) return cached;
   const rows = db.prepare(`SELECT blocked_id AS id FROM blocks WHERE blocker_id=?
     UNION SELECT blocker_id AS id FROM blocks WHERE blocked_id=?`).all(viewerId, viewerId) as Array<{ id: string }>;
-  return new Set(rows.map((row) => row.id));
+  const set = new Set(rows.map((row) => row.id));
+  blockCache.set(viewerId, set);
+  return set;
 }
 function canSee(viewerId: string, targetId: string): boolean {
   if (viewerId === targetId) return false;
-  return !db.prepare(`SELECT 1 FROM blocks WHERE
-    (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)`).get(viewerId, targetId, targetId, viewerId);
+  return !blockedIdsFor(viewerId).has(targetId);
+}
+const INTEREST_RADIUS = 60;
+function nearby(viewer: PresenceUser | undefined, item: PresenceUser): boolean {
+  if (!viewer) return true;
+  return Math.hypot(viewer.position[0] - item.position[0], viewer.position[2] - item.position[2]) <= INTEREST_RADIUS;
 }
 function stateOf(item: PresenceUser): PresenceState {
   return { userId: item.userId, position: item.position, rotation: item.rotation, moving: item.moving, district: item.district, updatedAt: item.updatedAt };
@@ -49,11 +58,23 @@ function snapshotFor(viewerId: string): { profiles: PublicProfile[]; states: Pre
   const items = [...presence.values()].filter((item) => item.userId !== viewerId && !blocked.has(item.userId));
   return { profiles: items.map((item) => item.profile), states: items.map(stateOf) };
 }
-function emitState(io: Server, item: PresenceUser, exceptUserId?: string): void {
-  for (const [viewerId, socketIds] of socketsByUser) {
-    if (viewerId === exceptUserId || !canSee(viewerId, item.userId)) continue;
-    for (const socketId of socketIds) io.to(socketId).emit('presence:state', stateOf(item));
-  }
+const dirtyStates = new Set<string>();
+let flushTimer: ReturnType<typeof setInterval> | null = null;
+function emitState(io: Server, item: PresenceUser, _exceptUserId?: string): void {
+  dirtyStates.add(item.userId);
+  if (flushTimer) return;
+  flushTimer = setInterval(() => {
+    if (dirtyStates.size === 0) return;
+    const items = [...dirtyStates].map((id) => presence.get(id)).filter(Boolean) as PresenceUser[];
+    dirtyStates.clear();
+    for (const [viewerId, socketIds] of socketsByUser) {
+      const viewer = presence.get(viewerId);
+      const states = items.filter((item) => item.userId !== viewerId && canSee(viewerId, item.userId) && nearby(viewer, item)).map(stateOf);
+      if (states.length === 0) continue;
+      for (const socketId of socketIds) io.to(socketId).emit('presence:states', states);
+    }
+  }, 100);
+  flushTimer.unref();
 }
 function emitProfile(io: Server, item: PresenceUser, exceptUserId?: string): void {
   for (const [viewerId, socketIds] of socketsByUser) {
@@ -261,6 +282,8 @@ export function attachRealtime(httpServer: HttpServer): Server {
     io.to(`user:${userId}`).emit('notification:new');
   });
   domainEvents.on('user-blocked', ({ blockerId, blockedId }: { blockerId: string; blockedId: string }) => {
+    blockCache.delete(blockerId);
+    blockCache.delete(blockedId);
     io.to(`user:${blockerId}`).emit('presence:remove', blockedId);
     io.to(`user:${blockedId}`).emit('presence:remove', blockerId);
   });

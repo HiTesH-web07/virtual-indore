@@ -104,7 +104,7 @@ export function PeoplePanel({ people, connections, onlineIds, total, hasMore, on
           <div className="person-head">
             <div className="avatar-initials" style={{ background: `linear-gradient(145deg, ${person.avatar.outfitColor}, ${person.avatar.accentColor})` }}>{initials(person.name)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <h3>{person.name} {person.isDemo && <span className="tag gold">Demo</span>} {person.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified {person.verifiedCompany}</span>}</h3>
+              <h3>{person.name} {person.isDemo && <span className="tag gold">Demo professional</span>} {!person.isDemo && person.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified {person.verifiedCompany}</span>}</h3>
               <p>{person.headline || `${person.role} at ${person.company}`}</p>
               <div className="tag-row">
                 <span className={`tag ${onlineIds.has(person.id) ? 'green' : ''}`}>{onlineIds.has(person.id) ? '● In city now' : 'Offline'}</span>
@@ -146,7 +146,7 @@ export function ProfilePanel({ profile, connectionStatus, canWave, onWave, onCon
         <p>{profile.headline || `${profile.role} at ${profile.company}`}</p>
         <div className="tag-row">
           {profile.isDemo && <span className="tag gold">Demo professional</span>}
-          {profile.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified employee · {profile.verifiedCompany}</span>}
+          {!profile.isDemo && profile.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified employee · {profile.verifiedCompany}</span>}
           <span className="tag green">{intentLabels[profile.intent]}</span>
           <span className="tag">{districtLabels[profile.district]}</span>
         </div>
@@ -235,7 +235,7 @@ export function JobsPanel({ jobs, canPost, onCreate, onReferralForJob }: {
         <article className="job-card" key={job.id}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <h3>{job.title}</h3>
-            {job.isDemo && <span className="tag gold">Demo</span>}
+            {job.isDemo && <span className="tag gold">Demo professional</span>}
           </div>
           <p><Building2 size={15} style={{ verticalAlign: -2 }} /> {job.company} · {job.location}</p>
           <div className="tag-row">

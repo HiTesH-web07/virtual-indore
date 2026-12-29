@@ -31,14 +31,15 @@ const panelCopy: Record<Exclude<Panel, null>, { title: string; subtitle: string 
 };
 
 
-function Minimap({ presence, localMovement, currentDistrict }: {
+function Minimap({ presence, localMovement, currentDistrict, onTravel }: {
   presence: PresenceUser[];
   localMovement: LocalMovement | null;
   currentDistrict: DistrictId;
+  onTravel: (district: DistrictId) => void;
 }) {
   const project = (x: number, z: number) => ({
     left: `${Math.min(96, Math.max(4, ((x + 72) / 144) * 100))}%`,
-    top: `${Math.min(94, Math.max(6, ((z + 72) / 132) * 100))}%`,
+    top: `${Math.min(94, Math.max(6, ((z + 72) / 130) * 100))}%`,
   });
   return (
     <div className="hud-card minimap" aria-label="Virtual Indore minimap">
@@ -47,11 +48,14 @@ function Minimap({ presence, localMovement, currentDistrict }: {
         <span className="minimap-road vertical" />
         <span className="minimap-road horizontal" />
         {(Object.entries(districtCenters) as Array<[DistrictId, [number, number, number]]>).map(([district, center]) => (
-          <span
+          <button
             key={district}
+            type="button"
+            aria-label={`Go to ${districtLabels[district]}`}
             className={`minimap-district ${district === currentDistrict ? 'active' : ''}`}
             style={project(center[0], center[2])}
-            title={districtLabels[district]}
+            title={`Go to ${districtLabels[district]}`}
+            onClick={() => onTravel(district)}
           />
         ))}
         {presence.map((item) => (
@@ -72,10 +76,17 @@ function Minimap({ presence, localMovement, currentDistrict }: {
             title="You"
           />
         )}
-        <span className="minimap-label rajwada">Rajwada</span>
-        <span className="minimap-label vijay">Vijay Nagar</span>
-        <span className="minimap-label palasia">New Palasia</span>
-        <span className="minimap-label apollo">Apollo</span>
+        {(Object.entries(districtCenters) as Array<[DistrictId, [number, number, number]]>).map(([district, center]) => (
+          <button
+            key={`label-${district}`}
+            type="button"
+            className="minimap-label"
+            style={{ ...project(center[0], center[2]), transform: 'translate(-50%, 10px)' }}
+            onClick={() => onTravel(district)}
+          >
+            {districtLabels[district].replace(' Plaza', '').replace(' Apollo', '')}
+          </button>
+        ))}
       </div>
       <div className="minimap-attribution">© OpenStreetMap contributors</div>
     </div>
@@ -228,9 +239,10 @@ export default function App() {
       if (profile.id === user.id) return;
       setPresence((current) => [...current.filter((entry) => entry.userId !== profile.id), { ...state, profile }]);
     });
-    socket.on('presence:state', (state: PresenceState) => {
-      if (state.userId === user.id) return;
-      setPresence((current) => current.map((entry) => entry.userId === state.userId ? { ...entry, ...state } : entry));
+    socket.on('presence:states', (states: PresenceState[]) => {
+      const byId = new Map(states.filter((state) => state.userId !== user.id).map((state) => [state.userId, state]));
+      if (byId.size === 0) return;
+      setPresence((current) => current.map((entry) => byId.has(entry.userId) ? { ...entry, ...byId.get(entry.userId) } : entry));
     });
     socket.on('presence:remove', (userId: string) => {
       setPresence((current) => current.filter((item) => item.userId !== userId));
@@ -658,28 +670,16 @@ export default function App() {
         <header className="list-header">
           <div className="brand"><BrandMark /><div>Virtual Indore<small>2D list mode · all networking features</small></div></div>
           <nav className="hud-actions" aria-label="Virtual Indore panels">
-            <button className={`hud-btn ${panel === 'people' ? 'active' : ''}`} onClick={() => setPanel('people')}><Users size={19} /><span>People</span></button>
-            <button className={`hud-btn ${panel === 'jobs' ? 'active' : ''}`} onClick={() => setPanel('jobs')}><BriefcaseBusiness size={19} /><span>Jobs</span></button>
-            <button className={`hud-btn ${panel === 'messages' ? 'active' : ''}`} onClick={() => setPanel('messages')}><MessageCircle size={19} /><span>Messages</span>{unreadMessages > 0 && <span className="badge">{unreadMessages}</span>}</button>
-            <button className={`hud-btn ${panel === 'referrals' ? 'active' : ''}`} onClick={() => setPanel('referrals')}><Sparkles size={19} /><span>Referrals</span></button>
-            <button className={`hud-btn ${panel === 'events' ? 'active' : ''}`} onClick={() => setPanel('events')}><CalendarDays size={19} /><span>Referral Hour</span></button>
-            <button className={`hud-btn ${panel === 'notifications' ? 'active' : ''}`} onClick={() => setPanel('notifications')}><Bell size={19} /><span>Alerts</span>{unreadNotifications > 0 && <span className="badge">{unreadNotifications}</span>}</button>
-            {user.isAdmin && <button className={`hud-btn ${panel === 'admin' ? 'active' : ''}`} onClick={() => setPanel('admin')}><ShieldCheck size={19} /><span>Admin</span></button>}
+            <button className={`hud-btn ${panel === 'people' ? 'active' : ''}`} onClick={() => setPanel('people')} aria-label="People" title="People"><Users size={19} /><span>People</span></button>
+            <button className={`hud-btn ${panel === 'jobs' ? 'active' : ''}`} onClick={() => setPanel('jobs')} aria-label="Jobs" title="Jobs"><BriefcaseBusiness size={19} /><span>Jobs</span></button>
+            <button className={`hud-btn ${panel === 'messages' ? 'active' : ''}`} onClick={() => setPanel('messages')} aria-label="Messages" title="Messages"><MessageCircle size={19} /><span>Messages</span>{unreadMessages > 0 && <span className="badge">{unreadMessages}</span>}</button>
+            <button className={`hud-btn ${panel === 'referrals' ? 'active' : ''}`} onClick={() => setPanel('referrals')} aria-label="Referrals" title="Referrals"><Sparkles size={19} /><span>Referrals</span></button>
+            <button className={`hud-btn ${panel === 'events' ? 'active' : ''}`} onClick={() => setPanel('events')} aria-label="Referral Hour" title="Referral Hour"><CalendarDays size={19} /><span>Referral Hour</span></button>
+            <button className={`hud-btn ${panel === 'notifications' ? 'active' : ''}`} onClick={() => setPanel('notifications')} aria-label="Alerts" title="Alerts"><Bell size={19} /><span>Alerts</span>{unreadNotifications > 0 && <span className="badge">{unreadNotifications}</span>}</button>
+            {user.isAdmin && <button className={`hud-btn ${panel === 'admin' ? 'active' : ''}`} onClick={() => setPanel('admin')} aria-label="Admin" title="Admin"><ShieldCheck size={19} /><span>Admin</span></button>}
             <button className="hud-btn" onClick={() => setViewMode('3d')}><MapPin size={19} /><span>3D city</span></button>
-            <button className={`hud-btn ${panel === 'events' ? 'active' : ''}`} onClick={() => setPanel(panel === 'events' ? null : 'events')}>
-            <CalendarDays size={19} /><span>Referral Hour</span>
-          </button>
-          {user.isAdmin && (
-            <button className={`hud-btn ${panel === 'admin' ? 'active' : ''}`} onClick={() => setPanel(panel === 'admin' ? null : 'admin')}>
-              <ShieldCheck size={19} /><span>Admin</span>
-            </button>
-          )}
-          <button className="hud-btn" onClick={() => setViewMode('2d')} aria-label="Switch to 2D list mode"><List size={19} /><span>2D list</span></button>
-          <button className="hud-btn" onClick={() => setQuality(quality === 'high' ? 'low' : 'high')} aria-label="Toggle graphics quality">
-            <Gauge size={19} /><span>{quality === 'high' ? 'High' : 'Low'}</span>
-          </button>
-          <button className="hud-btn" onClick={() => setProfileEditorOpen(true)} aria-label="Edit profile"><UserRound size={19} /></button>
-            <button className="hud-btn" onClick={logout} aria-label="Sign out"><LogOut size={19} /></button>
+          <button className="hud-btn" onClick={() => setProfileEditorOpen(true)} aria-label="Edit profile" title="Edit profile"><UserRound size={19} /></button>
+            <button className="hud-btn" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} /></button>
           </nav>
         </header>
         <section className="list-home">
@@ -738,23 +738,35 @@ export default function App() {
           </div>
         </div>
         <nav className="hud-actions" aria-label="Virtual Indore panels">
-          <button className={`hud-btn ${panel === 'people' ? 'active' : ''}`} onClick={() => setPanel(panel === 'people' ? null : 'people')}>
+          <button className={`hud-btn ${panel === 'people' ? 'active' : ''}`} onClick={() => setPanel(panel === 'people' ? null : 'people')} aria-label="People" title="People">
             <Users size={19} /><span>People</span>{pendingConnections > 0 && <span className="badge">{pendingConnections}</span>}
           </button>
-          <button className={`hud-btn ${panel === 'jobs' ? 'active' : ''}`} onClick={() => setPanel(panel === 'jobs' ? null : 'jobs')}>
+          <button className={`hud-btn ${panel === 'jobs' ? 'active' : ''}`} onClick={() => setPanel(panel === 'jobs' ? null : 'jobs')} aria-label="Jobs" title="Jobs">
             <BriefcaseBusiness size={19} /><span>Jobs</span>
           </button>
-          <button className={`hud-btn ${panel === 'messages' ? 'active' : ''}`} onClick={() => setPanel(panel === 'messages' ? null : 'messages')}>
+          <button className={`hud-btn ${panel === 'messages' ? 'active' : ''}`} onClick={() => setPanel(panel === 'messages' ? null : 'messages')} aria-label="Messages" title="Messages">
             <MessageCircle size={19} /><span>Messages</span>{unreadMessages > 0 && <span className="badge">{unreadMessages}</span>}
           </button>
-          <button className={`hud-btn ${panel === 'referrals' ? 'active' : ''}`} onClick={() => setPanel(panel === 'referrals' ? null : 'referrals')}>
+          <button className={`hud-btn ${panel === 'referrals' ? 'active' : ''}`} onClick={() => setPanel(panel === 'referrals' ? null : 'referrals')} aria-label="Referrals" title="Referrals">
             <Sparkles size={19} /><span>Referrals</span>
           </button>
-          <button className={`hud-btn ${panel === 'notifications' ? 'active' : ''}`} onClick={() => setPanel(panel === 'notifications' ? null : 'notifications')}>
+          <button className={`hud-btn ${panel === 'notifications' ? 'active' : ''}`} onClick={() => setPanel(panel === 'notifications' ? null : 'notifications')} aria-label="Alerts" title="Alerts">
             <Bell size={19} /><span>Alerts</span>{unreadNotifications > 0 && <span className="badge">{unreadNotifications}</span>}
           </button>
-          <button className="hud-btn" onClick={() => setProfileEditorOpen(true)} aria-label="Edit profile"><UserRound size={19} /></button>
-          <button className="hud-btn" onClick={logout} aria-label="Sign out"><LogOut size={19} /></button>
+          <button className={`hud-btn ${panel === 'events' ? 'active' : ''}`} onClick={() => setPanel(panel === 'events' ? null : 'events')} aria-label="Referral Hour" title="Referral Hour">
+            <CalendarDays size={19} /><span>Referral Hour</span>
+          </button>
+          {user.isAdmin && (
+            <button className={`hud-btn ${panel === 'admin' ? 'active' : ''}`} onClick={() => setPanel(panel === 'admin' ? null : 'admin')} aria-label="Admin" title="Admin">
+              <ShieldCheck size={19} /><span>Admin</span>
+            </button>
+          )}
+          <button className="hud-btn" onClick={() => setViewMode('2d')} aria-label="Switch to 2D list mode" title="2D list mode"><List size={19} /><span>2D list</span></button>
+          <button className="hud-btn" onClick={() => setQuality(quality === 'high' ? 'low' : 'high')} aria-label="Toggle graphics quality" title="Graphics quality">
+            <Gauge size={19} /><span>{quality === 'high' ? 'High' : 'Low'}</span>
+          </button>
+          <button className="hud-btn" onClick={() => setProfileEditorOpen(true)} aria-label="Edit profile" title="Edit profile"><UserRound size={19} /></button>
+          <button className="hud-btn" onClick={logout} aria-label="Sign out" title="Sign out"><LogOut size={19} /></button>
         </nav>
       </header>
 
@@ -776,7 +788,7 @@ export default function App() {
         </div>
       ))}
 
-      <Minimap presence={presence} localMovement={localMovement} currentDistrict={currentDistrict} />
+      <Minimap presence={presence} localMovement={localMovement} currentDistrict={currentDistrict} onTravel={travel} />
 
       <div className="hud-card controls-help">
         <strong>Explore the city</strong><br />
