@@ -17,15 +17,22 @@ The product is intentionally designed as a professional networking world—not a
 - Realtime multiplayer presence and avatar movement with Socket.IO
 - Clearly labelled demo professionals so the city never feels empty
 - Proximity prompts and clickable avatars
-- Searchable professional directory with intent and district filters
+- Server-side searchable/paginated professional directory with intent and district filters
 - Connection requests
-- One-to-one professional messaging
+- One-to-one professional messaging with latest-message loading and load-older pagination
 - Job board and job posting
-- Structured referral requests with status tracking
+- Structured referral requests with forward-only status transitions
+- Verified employee badge through company-email OTP; only verified employees can accept/submit referrals for that company
+- Proximity wave: wave nearby, they accept, and a first chat opens without a connection
+- Weekly Saturday 11 AM IST Referral Hour in Vijay Nagar with RSVP
 - In-app notifications
-- Block and report controls
+- Block and report controls, plus admin report/job moderation
+- Email verification and password reset through self-configured SMTP
+- 2D list mode with the full networking feature set for slow phones
+- Low/high graphics quality setting and camera wall-collision handling
 - Golden-hour sky, bloom/vignette/SMAA post-processing, animated clouds and fountain
-- Detailed Rajwada and Apollo Tower landmarks, café street, corporate landscaping, vehicles, auto-rickshaws, traffic lights, benches, planters and string lights
+- Hand-modelled seven-storey Rajwada gateway with stone lower floors, timber balconies/jharokhas, statue, palms and elephants
+- Apollo Tower modelled as the real white/maroon MG Road commercial complex, plus café street, corporate landscaping, vehicles, auto-rickshaws, traffic lights, benches, planters and string lights
 - Live minimap with districts, professionals and local-player direction
 
 ## Free-first architecture
@@ -63,6 +70,8 @@ docs/
   DEPLOYMENT.md
 tests/
   core.test.mjs
+  e2e/virtual-indore.spec.ts
+playwright.config.ts
 ```
 
 ## Run locally
@@ -91,7 +100,11 @@ The production server listens on `PORT` and `HOST`. Persistent SQLite data is st
 npm run typecheck
 npm run build
 npm test
+npx playwright install chromium
+npm run test:e2e
 ```
+
+Playwright covers guest entry, camera-relative W movement and stopping, two browsers seeing each other, connect/message/block, 2D list mode, Referral Hour, Rajwada screenshots and renderer draw-call stats.
 
 ## Deployment
 
@@ -105,11 +118,18 @@ The deployment target is Embarko's free tier with GitHub as the source repositor
 
 ## Roadmap
 
-1. Google sign-in and email verification
-2. Company pages and verified employee badges
-3. Scheduled referral hours and networking events
-4. Voice conversations in professional lounges
-5. Building interiors for company and café spaces
-6. Recommendation and matching improvements
-7. PostgreSQL and Redis migration when traffic justifies paid infrastructure
-8. Additional Indian cities after Indore proves the networking loop
+1. Google sign-in
+2. Company pages and richer verified-employee trust signals
+3. Voice conversations in professional lounges
+4. Building interiors for company and café spaces
+5. Recommendation and matching improvements
+6. PostgreSQL and Redis migration when traffic justifies paid infrastructure
+7. Additional Indian cities after Indore proves the networking loop
+
+
+## Data and asset licences
+
+- Map layout reference data: © OpenStreetMap contributors, available under the Open Database License (ODbL). Attribution is shown in the product footer/docs; derivative layout data must remain available under ODbL where required.
+- City geometry, signs and textures in this repository are procedural/project-generated unless a file states otherwise.
+- Avatar models with embedded idle/walk/run animations in `public/models/` are from Kayque Rotondo's Low Poly Characters pack, dedicated to the public domain under CC0 1.0; see `public/models/LICENSE-kayquer.txt`. No credit is legally required, but it is given here.
+- No paid map tiles, photogrammetry tiles, avatar service or asset pack is required for the current build.

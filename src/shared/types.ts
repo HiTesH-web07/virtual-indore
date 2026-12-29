@@ -34,12 +34,17 @@ export interface PublicProfile {
   portfolioUrl: string;
   avatar: AvatarConfig;
   isDemo: boolean;
+  isGuest: boolean;
+  verifiedCompany: string;
   district: DistrictId;
 }
 
 export interface CurrentUser extends PublicProfile {
   email: string;
   onboardingComplete: boolean;
+  emailVerified: boolean;
+  verifiedCompanyDomain: string;
+  isAdmin: boolean;
 }
 
 export type DistrictId = 'rajwada' | 'vijay-nagar' | 'new-palasia' | 'apollo-tower';
@@ -116,15 +121,52 @@ export interface NotificationItem {
   createdAt: string;
 }
 
-export interface PresenceUser {
+export interface PresenceState {
   userId: string;
-  profile: PublicProfile;
   position: [number, number, number];
   rotation: number;
   moving: boolean;
   district: DistrictId;
   updatedAt: number;
 }
+
+export interface PresenceUser extends PresenceState {
+  profile: PublicProfile;
+}
+
+export interface PresenceSnapshot {
+  profiles: PublicProfile[];
+  states: PresenceState[];
+}
+
+export interface WaveRequest {
+  id: string;
+  sender: PublicProfile;
+  recipientId: string;
+  status: 'pending' | 'accepted' | 'declined' | 'expired';
+  conversationId: string;
+  createdAt: string;
+}
+
+export interface ReferralHour {
+  eventKey: string;
+  title: string;
+  district: DistrictId;
+  startsAt: string;
+  endsAt: string;
+  rsvpCount: number;
+  rsvped: boolean;
+  attendees: PublicProfile[];
+}
+
+export const referralTransitions: Record<ReferralStatus, ReferralStatus[]> = {
+  sent: ['viewed', 'needs_information', 'declined'],
+  viewed: ['accepted', 'needs_information', 'declined'],
+  needs_information: ['viewed', 'declined'],
+  accepted: ['submitted'],
+  declined: [],
+  submitted: [],
+};
 
 export const intentLabels: Record<Intent, string> = {
   looking_for_opportunities: 'Looking for opportunities',
@@ -148,6 +190,14 @@ export const districtCenters: Record<DistrictId, [number, number, number]> = {
   'vijay-nagar': [-34, 0, -28],
   'new-palasia': [34, 0, -24],
   'apollo-tower': [0, 0, -48],
+};
+
+/** Collision-free arrival points. These are deliberately separate from district centres. */
+export const districtSpawns: Record<DistrictId, [number, number, number]> = {
+  rajwada: [0, 0, 9.5],
+  'vijay-nagar': [-34, 0, -19],
+  'new-palasia': [34, 0, -15],
+  'apollo-tower': [0, 0, -47],
 };
 
 export function districtForPosition(x: number, z: number): DistrictId {

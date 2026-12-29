@@ -37,6 +37,11 @@ The server reads:
 | `NODE_ENV` | Recommended | Set to `production` |
 | `DATA_DIR` | Recommended | Persistent folder for `virtual-indore.db` |
 | `SESSION_COOKIE_NAME` | No | Overrides the session cookie name |
+| `ADMIN_EMAILS` | No | Comma-separated admin emails for report/job moderation |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | For email flows | Your own SMTP server for verification, reset and company OTP |
+| `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | For email flows | SMTP credentials and sender identity |
+| `TRUSTED_PROXY_IPS` or `TRUST_PROXY_HOPS` | Only behind a known proxy | Prevents arbitrary `X-Forwarded-For` rate-limit bypass |
+| `EXPOSE_DEV_CODES` | Never in production | Local/test-only auth-code exposure |
 
 Do not commit `.env` files, database files, `node_modules`, or `dist`.
 
@@ -46,6 +51,7 @@ Do not commit `.env` files, database files, `node_modules`, or `dist`.
 npm run typecheck
 npm run build
 npm test
+npm run test:e2e
 du -sh . --exclude=node_modules --exclude=dist
 ```
 

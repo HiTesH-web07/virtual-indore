@@ -16,7 +16,13 @@ const app = Fastify({
     level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
   },
   bodyLimit: 1024 * 1024,
-  trustProxy: true,
+  // Never trust arbitrary X-Forwarded-For. Configure the actual deployment proxy:
+  // TRUSTED_PROXY_IPS=10.0.0.1,10.0.0.2 or TRUST_PROXY_HOPS=1 for exactly one known proxy hop.
+  trustProxy: process.env.TRUSTED_PROXY_IPS
+    ? process.env.TRUSTED_PROXY_IPS.split(',').map((item) => item.trim()).filter(Boolean)
+    : process.env.TRUST_PROXY_HOPS
+      ? (_address: string, hop: number) => hop < Number(process.env.TRUST_PROXY_HOPS)
+      : false,
 });
 
 await app.register(cookie);
@@ -29,14 +35,23 @@ if (existsSync(clientDir)) {
     root: clientDir,
     prefix: '/',
     wildcard: false,
-    maxAge: isProduction ? '7d' : 0,
-    immutable: isProduction,
+    cacheControl: false,
+    setHeaders: (reply, filePath) => {
+      const normalized = filePath.replace(/\\/g, '/');
+      if (normalized.endsWith('/index.html') || normalized.endsWith('index.html')) {
+        reply.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      } else if (/\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[^/]+$/.test(normalized)) {
+        reply.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        reply.setHeader('Cache-Control', 'public, max-age=3600');
+      }
+    },
   });
   app.setNotFoundHandler((request, reply) => {
     if (request.url.startsWith('/api/') || request.url.startsWith('/socket.io/')) {
       return reply.code(404).send({ error: 'Not found.' });
     }
-    return reply.sendFile('index.html');
+    return reply.header('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile('index.html', { cacheControl: false });
   });
 }
 

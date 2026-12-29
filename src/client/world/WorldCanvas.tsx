@@ -4,7 +4,7 @@ import { AdaptiveDpr, Environment, Lightformer, Sparkles } from '@react-three/dr
 import { Bloom, EffectComposer, SMAA, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import type { CurrentUser, DistrictId, PresenceUser, PublicProfile } from '../../shared/types';
-import { districtCenters, districtForPosition } from '../../shared/types';
+import { districtForPosition, districtSpawns } from '../../shared/types';
 import { Avatar } from './Avatar';
 import { City, cityColliders } from './City';
 
@@ -12,6 +12,7 @@ export interface LocalMovement {
   position: [number, number, number];
   rotation: number;
   moving: boolean;
+  speed: number;
   district: DistrictId;
 }
 
@@ -21,6 +22,7 @@ interface WorldCanvasProps {
   selectedId?: string;
   teleport: { district: DistrictId; nonce: number } | null;
   mobileVector: { x: number; z: number };
+  quality: 'low' | 'high';
   onSelect: (profile: PublicProfile) => void;
   onLocalMove: (movement: LocalMovement) => void;
 }
@@ -34,7 +36,7 @@ function SkyDome() {
       topColor: { value: new THREE.Color('#5fb6e8') },
       horizonColor: { value: new THREE.Color('#f7d9a8') },
       bottomColor: { value: new THREE.Color('#8a6a52') },
-      sunDirection: { value: new THREE.Vector3(-0.55, 0.38, 0.72).normalize() },
+      sunDirection: { value: new THREE.Vector3(-0.62, 0.42, -0.5).normalize() },
       sunColor: { value: new THREE.Color('#fff3c4') },
     },
     vertexShader: `
@@ -78,6 +80,23 @@ function collides(x: number, z: number): boolean {
   );
 }
 
+function cameraCollisionDistance(target: THREE.Vector3, desired: THREE.Vector3): number {
+  const direction = desired.clone().sub(target);
+  const fullDistance = direction.length();
+  if (fullDistance === 0) return 0;
+  direction.normalize();
+  let safe = fullDistance;
+  for (let step = 1; step <= 28; step++) {
+    const distance = (step / 28) * fullDistance;
+    const point = target.clone().addScaledVector(direction, distance);
+    if (point.y < 0.65 || collides(point.x, point.z)) {
+      safe = Math.max(2.4, distance - fullDistance / 28);
+      break;
+    }
+  }
+  return safe;
+}
+
 function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
   user: CurrentUser;
   teleport: WorldCanvasProps['teleport'];
@@ -87,15 +106,16 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
 }) {
   const { camera, gl } = useThree();
   const keys = useRef(new Set<string>());
-  const position = useRef(new THREE.Vector3(...districtCenters[user.district]));
+  const position = useRef(new THREE.Vector3(...districtSpawns[user.district]));
   const rotation = useRef(Math.PI);
   const yaw = useRef(Math.PI);
-  const pitch = useRef(0.42);
-  const distance = useRef(15);
+  const pitch = useRef(0.24);
+  const distance = useRef(21);
   const dragging = useRef(false);
   const lastPointer = useRef({ x: 0, y: 0 });
   const lastEmit = useRef(0);
   const lastRender = useRef(0);
+  const wasMoving = useRef(false);
   const mobileRef = useRef(mobileVector);
   mobileRef.current = mobileVector;
 
@@ -115,11 +135,26 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
   }, []);
 
   useEffect(() => {
+    const blur = () => keys.current.clear();
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('blur', blur);
+      onLocalMove({
+        position: [position.current.x, 0, position.current.z],
+        rotation: rotation.current,
+        moving: false,
+        speed: 0,
+        district: districtForPosition(position.current.x, position.current.z),
+      });
+    };
+  }, [onLocalMove]);
+
+  useEffect(() => {
     if (!teleport) return;
-    const center = districtCenters[teleport.district];
+    const center = districtSpawns[teleport.district];
     position.current.set(center[0], 0, center[2]);
     const movement: LocalMovement = {
-      position: [center[0], 0, center[2]], rotation: rotation.current, moving: false, district: teleport.district,
+      position: [center[0], 0, center[2]], rotation: rotation.current, moving: false, speed: 0, district: teleport.district,
     };
     setLocal(movement);
     onLocalMove(movement);
@@ -163,19 +198,20 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
   }, [gl]);
 
   useFrame((state, delta) => {
-    const input = new THREE.Vector2(mobileRef.current.x, mobileRef.current.z);
-    if (keys.current.has('w') || keys.current.has('arrowup')) input.y -= 1;
-    if (keys.current.has('s') || keys.current.has('arrowdown')) input.y += 1;
+    const input = new THREE.Vector2(mobileRef.current.x, -mobileRef.current.z);
+    if (keys.current.has('w') || keys.current.has('arrowup')) input.y += 1;
+    if (keys.current.has('s') || keys.current.has('arrowdown')) input.y -= 1;
     if (keys.current.has('a') || keys.current.has('arrowleft')) input.x -= 1;
     if (keys.current.has('d') || keys.current.has('arrowright')) input.x += 1;
     const moving = input.lengthSq() > 0.01;
+    const speed = moving ? (keys.current.has('shift') ? 10.5 : 6.2) : 0;
     if (moving) {
       input.normalize();
       const sin = Math.sin(yaw.current);
       const cos = Math.cos(yaw.current);
-      const worldX = input.x * cos - input.y * sin;
-      const worldZ = -input.x * sin - input.y * cos;
-      const speed = keys.current.has('shift') ? 10.5 : 6.2;
+      // Camera sits at target + (sin(yaw), cos(yaw)); W is directly away from it.
+      const worldX = -sin * input.y - cos * input.x;
+      const worldZ = -cos * input.y + sin * input.x;
       const nextX = THREE.MathUtils.clamp(position.current.x + worldX * speed * delta, -70, 70);
       const nextZ = THREE.MathUtils.clamp(position.current.z + worldZ * speed * delta, -70, 58);
       if (!collides(nextX, position.current.z)) position.current.x = nextX;
@@ -190,7 +226,11 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
       Math.cos(yaw.current) * Math.cos(pitch.current) * distance.current,
     );
     const desired = target.clone().add(cameraOffset);
-    camera.position.lerp(desired, 1 - Math.exp(-delta * 5));
+    const safeDistance = cameraCollisionDistance(target, desired);
+    if (safeDistance < distance.current) {
+      desired.copy(target).add(cameraOffset.clone().normalize().multiplyScalar(safeDistance));
+    }
+    camera.position.lerp(desired, 1 - Math.exp(-delta * (safeDistance < distance.current ? 14 : 5)));
     camera.lookAt(target);
 
     const now = state.clock.elapsedTime * 1000;
@@ -198,50 +238,56 @@ function Controller({ user, teleport, mobileVector, onLocalMove, setLocal }: {
       position: [position.current.x, 0, position.current.z],
       rotation: rotation.current,
       moving,
+      speed,
       district: districtForPosition(position.current.x, position.current.z),
     };
     if (now - lastRender.current > 50) {
       lastRender.current = now;
       setLocal(movement);
     }
-    if (moving && now - lastEmit.current > 100) {
+    if ((moving && now - lastEmit.current > 100) || (wasMoving.current && !moving)) {
       lastEmit.current = now;
       onLocalMove(movement);
     }
+    wasMoving.current = moving;
+    (window as unknown as { __virtualIndoreLocal?: LocalMovement }).__virtualIndoreLocal = movement;
   });
 
   return null;
 }
 
-export function WorldCanvas({ user, presence, selectedId, teleport, mobileVector, onSelect, onLocalMove }: WorldCanvasProps) {
-  const spawn = districtCenters[user.district];
+export function WorldCanvas({ user, presence, selectedId, teleport, mobileVector, quality, onSelect, onLocalMove }: WorldCanvasProps) {
+  const spawn = districtSpawns[user.district];
   const [local, setLocal] = useState<LocalMovement>({
-    position: spawn, rotation: Math.PI, moving: false, district: user.district,
+    position: spawn, rotation: Math.PI, moving: false, speed: 0, district: user.district,
   });
   const remote = useMemo(() => presence.filter((item) => item.userId !== user.id), [presence, user.id]);
 
   return (
     <Canvas
-      shadows
-      dpr={[1, 1.75]}
-      camera={{ position: [spawn[0], 10, spawn[2] + 16], fov: 48, near: 0.1, far: 260 }}
+      shadows={quality === 'high'}
+      dpr={quality === 'high' ? [1, 1.75] : [1, 1]}
+      camera={{ position: [spawn[0], 7, spawn[2] - 20], fov: 55, near: 0.1, far: 260 }}
       gl={{ antialias: false, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
+        (window as unknown as { __virtualIndoreRenderer?: THREE.WebGLRenderer }).__virtualIndoreRenderer = gl;
         gl.shadowMap.type = THREE.PCFSoftShadowMap;
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.16;
       }}
     >
       <SkyDome />
-      <fog attach="fog" args={['#e8c9a3', 82, 205]} />
+      <fog attach="fog" args={['#e8c9a3', 88, 215]} />
       <hemisphereLight args={['#dbeafe', '#8a5a3b', 1.28]} />
       <directionalLight
-        position={[-48, 44, 58]}
-        intensity={3.25}
+        position={[-46, 40, -38]}
+        intensity={3.05}
         color="#ffe3ae"
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        castShadow={quality === 'high'}
+        shadow-mapSize-width={quality === 'high' ? 2048 : 1024}
+        shadow-mapSize-height={quality === 'high' ? 2048 : 1024}
+        shadow-radius={quality === 'high' ? 5 : 2}
+        shadow-bias={-0.00018}
         shadow-camera-left={-80}
         shadow-camera-right={80}
         shadow-camera-top={80}
@@ -249,42 +295,47 @@ export function WorldCanvas({ user, presence, selectedId, teleport, mobileVector
         shadow-camera-near={1}
         shadow-camera-far={160}
       />
+      <City quality={quality} />
       <Suspense fallback={null}>
-        <City />
         <Avatar
           profile={user}
           position={local.position}
           rotation={local.rotation}
           moving={local.moving}
+          speed={local.speed}
           isLocal
           onSelect={onSelect}
         />
         {remote.map((item) => (
+          <Suspense key={item.userId} fallback={null}>
           <Avatar
-            key={item.userId}
             profile={item.profile}
             position={item.position}
             rotation={item.rotation}
             moving={item.moving}
+            speed={item.moving ? 6.2 : 0}
             selected={selectedId === item.userId}
             onSelect={onSelect}
           />
+          </Suspense>
         ))}
-        <Sparkles count={120} scale={[135, 26, 135]} position={[0, 10, -12]} size={2.4} speed={0.16} opacity={0.34} color="#fff1b8" />
-        <Environment resolution={128}>
+        {quality === 'high' && <Sparkles count={90} scale={[135, 26, 135]} position={[0, 10, -12]} size={2.4} speed={0.16} opacity={0.34} color="#fff1b8" />}
+        {quality === 'high' && <Environment resolution={128}>
           <group rotation={[-Math.PI / 3, 0, 0]}>
             <Lightformer form="circle" intensity={4} position={[0, 5, -9]} scale={2} color="#fff1d6" />
             <Lightformer intensity={2} position={[-5, 1, -1]} scale={[8, 1.2, 1]} color="#bae6fd" />
             <Lightformer intensity={1.4} position={[5, -1, -1]} scale={[8, 1, 1]} color="#fde68a" />
           </group>
-        </Environment>
+        </Environment>}
       </Suspense>
       <Controller user={user} teleport={teleport} mobileVector={mobileVector} onLocalMove={onLocalMove} setLocal={setLocal} />
-      <EffectComposer multisampling={0}>
-        <Bloom intensity={0.52} luminanceThreshold={0.72} luminanceSmoothing={0.24} radius={0.68} mipmapBlur />
-        <Vignette eskil={false} offset={0.18} darkness={0.48} />
-        <SMAA />
-      </EffectComposer>
+      {quality === 'high' && (
+        <EffectComposer multisampling={0}>
+          <Bloom intensity={0.38} luminanceThreshold={0.76} luminanceSmoothing={0.24} radius={0.62} mipmapBlur />
+          <Vignette eskil={false} offset={0.22} darkness={0.28} />
+          <SMAA />
+        </EffectComposer>
+      )}
       <AdaptiveDpr pixelated />
     </Canvas>
   );

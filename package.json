@@ -8,6 +8,7 @@
     "better-sqlite3": "^12.5.0",
     "fastify": "^5.6.2",
     "lucide-react": "^0.562.0",
+    "nodemailer": "^11.4.1",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "socket.io": "^4.8.1",
@@ -17,8 +18,10 @@
   },
   "description": "A 3D professional networking platform set in Indore, India.",
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.0.3",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@types/three": "^0.182.0",
@@ -41,7 +44,10 @@
     "dev:server": "tsx watch src/server/index.ts",
     "start": "node dist/server/index.js",
     "test": "node --test tests/*.test.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:api": "npm run build && node tests/api-smoke.mjs"
   },
   "type": "module",
   "version": "0.1.0"

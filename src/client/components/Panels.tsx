@@ -1,25 +1,28 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   ArrowLeft, Ban, Bell, BriefcaseBusiness, Building2, Check, ExternalLink, Flag, GraduationCap,
-  Link2, Loader2, MapPin, MessageCircle, Plus, Search, Send, Sparkles, UserCheck, UserPlus, X,
+  CalendarDays, Hand, Link2, Loader2, MapPin, MessageCircle, Plus, Search, Send, ShieldCheck, Sparkles, UserCheck, UserPlus, X,
 } from 'lucide-react';
 import type {
-  Connection, Conversation, DistrictId, Intent, Job, Message, NotificationItem, PublicProfile, Referral,
+  Connection, Conversation, DistrictId, Intent, Job, Message, NotificationItem, PublicProfile, Referral, ReferralHour,
 } from '../../shared/types';
-import { districtLabels, intentLabels } from '../../shared/types';
+import { districtLabels, intentLabels, referralTransitions } from '../../shared/types';
 import { initials, timeAgo } from '../lib/api';
 
 export type DirectoryPerson = PublicProfile & { connectionStatus: string };
 
-function PersonActions({ profile, connectionStatus, onConnect, onMessage, onReferral }: {
+function PersonActions({ profile, connectionStatus, onConnect, onMessage, onReferral, onWave, canWave }: {
   profile: PublicProfile;
   connectionStatus?: string;
+  canWave?: boolean;
+  onWave?: (profile: PublicProfile) => void;
   onConnect: (profile: PublicProfile) => void;
   onMessage: (profile: PublicProfile) => void;
   onReferral: (profile: PublicProfile) => void;
 }) {
   return (
     <div className="card-actions">
+      {canWave && onWave && <button className="btn btn-primary btn-small" onClick={() => onWave(profile)}><Hand size={16} /> Wave</button>}
       {connectionStatus === 'accepted' ? (
         <button className="btn btn-success btn-small" disabled><UserCheck size={16} /> Connected</button>
       ) : connectionStatus === 'pending' ? (
@@ -33,10 +36,14 @@ function PersonActions({ profile, connectionStatus, onConnect, onMessage, onRefe
   );
 }
 
-export function PeoplePanel({ people, connections, onlineIds, onSelect, onConnect, onMessage, onReferral, onRespondConnection, onTravel }: {
+export function PeoplePanel({ people, connections, onlineIds, total, hasMore, onSearch, onLoadMore, onSelect, onConnect, onMessage, onReferral, onRespondConnection, onTravel }: {
   people: DirectoryPerson[];
   connections: Connection[];
   onlineIds: Set<string>;
+  total: number;
+  hasMore: boolean;
+  onSearch: (query: string, intent: string, district: string) => void;
+  onLoadMore: () => void;
   onSelect: (profile: PublicProfile) => void;
   onConnect: (profile: PublicProfile) => void;
   onMessage: (profile: PublicProfile) => void;
@@ -48,13 +55,11 @@ export function PeoplePanel({ people, connections, onlineIds, onSelect, onConnec
   const [intent, setIntent] = useState('');
   const [district, setDistrict] = useState('');
   const incoming = connections.filter((item) => item.direction === 'incoming' && item.status === 'pending');
-  const filtered = useMemo(() => people.filter((person) => {
-    if (intent && person.intent !== intent) return false;
-    if (district && person.district !== district) return false;
-    if (!query.trim()) return true;
-    return [person.name, person.headline, person.role, person.company, ...person.skills]
-      .join(' ').toLowerCase().includes(query.toLowerCase());
-  }), [people, query, intent, district]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => onSearch(query, intent, district), 250);
+    return () => window.clearTimeout(timer);
+  }, [query, intent, district, onSearch]);
+  const filtered = people;
 
   return (
     <div>
@@ -99,7 +104,7 @@ export function PeoplePanel({ people, connections, onlineIds, onSelect, onConnec
           <div className="person-head">
             <div className="avatar-initials" style={{ background: `linear-gradient(145deg, ${person.avatar.outfitColor}, ${person.avatar.accentColor})` }}>{initials(person.name)}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <h3>{person.name} {person.isDemo && <span className="tag gold">Demo</span>}</h3>
+              <h3>{person.name} {person.isDemo && <span className="tag gold">Demo</span>} {person.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified {person.verifiedCompany}</span>}</h3>
               <p>{person.headline || `${person.role} at ${person.company}`}</p>
               <div className="tag-row">
                 <span className={`tag ${onlineIds.has(person.id) ? 'green' : ''}`}>{onlineIds.has(person.id) ? '● In city now' : 'Offline'}</span>
@@ -115,13 +120,17 @@ export function PeoplePanel({ people, connections, onlineIds, onSelect, onConnec
           <PersonActions profile={person} connectionStatus={person.connectionStatus} onConnect={onConnect} onMessage={onMessage} onReferral={onReferral} />
         </article>
       ))}
+      <p style={{ color: '#94a3b8', fontSize: 13 }}>Showing {people.length} of {total} professionals</p>
+      {hasMore && <button className="btn btn-secondary" style={{ width: '100%' }} onClick={onLoadMore}>Load more people</button>}
     </div>
   );
 }
 
-export function ProfilePanel({ profile, connectionStatus, onConnect, onMessage, onReferral, onBlock, onReport, onTravel }: {
+export function ProfilePanel({ profile, connectionStatus, canWave, onWave, onConnect, onMessage, onReferral, onBlock, onReport, onTravel }: {
   profile: PublicProfile;
   connectionStatus?: string;
+  canWave?: boolean;
+  onWave?: (profile: PublicProfile) => void;
   onConnect: (profile: PublicProfile) => void;
   onMessage: (profile: PublicProfile) => void;
   onReferral: (profile: PublicProfile) => void;
@@ -137,6 +146,7 @@ export function ProfilePanel({ profile, connectionStatus, onConnect, onMessage, 
         <p>{profile.headline || `${profile.role} at ${profile.company}`}</p>
         <div className="tag-row">
           {profile.isDemo && <span className="tag gold">Demo professional</span>}
+          {profile.verifiedCompany && <span className="tag green"><ShieldCheck size={13} /> Verified employee · {profile.verifiedCompany}</span>}
           <span className="tag green">{intentLabels[profile.intent]}</span>
           <span className="tag">{districtLabels[profile.district]}</span>
         </div>
@@ -156,7 +166,7 @@ export function ProfilePanel({ profile, connectionStatus, onConnect, onMessage, 
         {profile.portfolioUrl && <a className="btn btn-secondary btn-small" href={profile.portfolioUrl} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Portfolio</a>}
         <button className="btn btn-secondary btn-small" onClick={() => onTravel(profile.district)}><MapPin size={15} /> Go to district</button>
       </div>
-      <PersonActions profile={profile} connectionStatus={connectionStatus} onConnect={onConnect} onMessage={onMessage} onReferral={onReferral} />
+      <PersonActions profile={profile} connectionStatus={connectionStatus} onConnect={onConnect} onMessage={onMessage} onReferral={onReferral} onWave={onWave} canWave={canWave} />
       {!profile.isDemo && (
         <div className="card-actions">
           <button className="btn btn-ghost btn-small" onClick={() => onReport(profile)}><Flag size={15} /> Report</button>
@@ -167,8 +177,9 @@ export function ProfilePanel({ profile, connectionStatus, onConnect, onMessage, 
   );
 }
 
-export function JobsPanel({ jobs, onCreate, onReferralForJob }: {
+export function JobsPanel({ jobs, canPost, onCreate, onReferralForJob }: {
   jobs: Job[];
+  canPost: boolean;
   onCreate: (payload: Record<string, unknown>) => Promise<void>;
   onReferralForJob: (job: Job) => void;
 }) {
@@ -194,9 +205,13 @@ export function JobsPanel({ jobs, onCreate, onReferralForJob }: {
 
   return (
     <div>
-      <button className="btn btn-primary" style={{ width: '100%', marginBottom: 14 }} onClick={() => setShowForm(!showForm)}>
-        <Plus size={18} /> {showForm ? 'Close job form' : 'Share an opportunity'}
-      </button>
+      {canPost ? (
+        <button className="btn btn-primary" style={{ width: '100%', marginBottom: 14 }} onClick={() => setShowForm(!showForm)}>
+          <Plus size={18} /> {showForm ? 'Close job form' : 'Share an opportunity'}
+        </button>
+      ) : (
+        <div className="empty-state" style={{ marginBottom: 14 }}><BriefcaseBusiness size={28} /><h3>Guests can browse jobs</h3><p>Create an account to post an opportunity.</p></div>
+      )}
       {showForm && (
         <form className="job-card" onSubmit={submit}>
           {error && <div className="error-box">{error}</div>}
@@ -239,11 +254,13 @@ export function JobsPanel({ jobs, onCreate, onReferralForJob }: {
   );
 }
 
-export function MessagesPanel({ conversations, activeConversation, messages, currentUserId, onOpen, onBack, onSend }: {
+export function MessagesPanel({ conversations, activeConversation, messages, currentUserId, hasMore, onLoadOlder, onOpen, onBack, onSend }: {
   conversations: Conversation[];
   activeConversation: Conversation | null;
   messages: Message[];
   currentUserId: string;
+  hasMore: boolean;
+  onLoadOlder: () => void;
   onOpen: (conversation: Conversation) => void;
   onBack: () => void;
   onSend: (body: string) => Promise<void>;
@@ -284,6 +301,7 @@ export function MessagesPanel({ conversations, activeConversation, messages, cur
         <div><h3>{activeConversation.profile.name}</h3><p>{activeConversation.profile.headline}</p></div>
       </div>
       <div className="message-list">
+        {hasMore && <button className="btn btn-secondary btn-small" onClick={onLoadOlder}>Load older messages</button>}
         {messages.length === 0 && <div className="empty-state"><MessageCircle size={30} /><h3>Say hello</h3><p>Introduce yourself and mention why you wanted to connect.</p></div>}
         {messages.map((message) => (
           <div key={message.id} className={`message-bubble ${message.senderId === currentUserId ? 'mine' : ''}`}>
@@ -322,13 +340,21 @@ export function ReferralsPanel({ referrals, onUpdate }: {
             {referral.jobUrl && <a className="btn btn-secondary btn-small" href={referral.jobUrl} target="_blank" rel="noreferrer">Job link <ExternalLink size={14} /></a>}
             {referral.resumeUrl && <a className="btn btn-secondary btn-small" href={referral.resumeUrl} target="_blank" rel="noreferrer">Résumé <ExternalLink size={14} /></a>}
           </div>
-          {referral.direction === 'incoming' && (
+          {referral.direction === 'incoming' && referralTransitions[referral.status].length > 0 && (
             <div className="card-actions">
-              <button className="btn btn-success btn-small" onClick={() => onUpdate(referral.id, 'accepted')}>Accept</button>
-              <button className="btn btn-primary btn-small" onClick={() => onUpdate(referral.id, 'submitted')}>Mark submitted</button>
-              <button className="btn btn-secondary btn-small" onClick={() => onUpdate(referral.id, 'needs_information')}>Need info</button>
-              <button className="btn btn-danger btn-small" onClick={() => onUpdate(referral.id, 'declined')}>Decline</button>
+              {referralTransitions[referral.status].map((status) => (
+                <button
+                  key={status}
+                  className={`btn btn-small ${status === 'declined' ? 'btn-danger' : status === 'submitted' ? 'btn-primary' : 'btn-success'}`}
+                  onClick={() => onUpdate(referral.id, status)}
+                >
+                  {status === 'viewed' ? 'Mark viewed' : status === 'needs_information' ? 'Need info' : status === 'accepted' ? 'Accept' : status === 'submitted' ? 'Mark submitted' : 'Decline'}
+                </button>
+              ))}
             </div>
+          )}
+          {referral.direction === 'incoming' && ['sent', 'viewed'].includes(referral.status) && (
+            <p style={{ fontSize: 13 }}>Accepting requires a verified {referral.company} employee badge.</p>
           )}
           <p style={{ fontSize: 13 }}>Updated {timeAgo(referral.updatedAt)}</p>
         </article>
@@ -407,6 +433,101 @@ export function ReferralModal({ profile, initialJob, busy, onClose, onSubmit }: 
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+
+export function ReferralHourPanel({ event, isGuest, onRsvp, onCancel, onTravel, onSelect }: {
+  event: ReferralHour | null;
+  isGuest: boolean;
+  onRsvp: () => void;
+  onCancel: () => void;
+  onTravel: (district: DistrictId) => void;
+  onSelect: (profile: PublicProfile) => void;
+}) {
+  if (!event) return <div className="empty-state"><CalendarDays size={34} /><h3>Loading Referral Hour…</h3></div>;
+  const starts = new Date(event.startsAt);
+  return (
+    <div>
+      <article className="job-card">
+        <div className="tag-row"><span className="tag green">Weekly event</span><span className="tag">{districtLabels[event.district]}</span></div>
+        <h3 style={{ fontSize: 24 }}>Referral Hour</h3>
+        <p>Meet verified employees and referral-ready professionals in Vijay Nagar. Bring a specific role, job link and a clear fit note.</p>
+        <div className="detail-list">
+          <div><CalendarDays size={20} /><p><span>When</span>{starts.toLocaleString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</p></div>
+          <div><MapPin size={20} /><p><span>Where</span>Vijay Nagar corporate district</p></div>
+          <div><UserCheck size={20} /><p><span>RSVPs</span>{event.rsvpCount} professional{event.rsvpCount === 1 ? '' : 's'} attending</p></div>
+        </div>
+        <div className="card-actions">
+          {event.rsvped
+            ? <button className="btn btn-secondary" onClick={onCancel}>Cancel RSVP</button>
+            : <button className="btn btn-primary" disabled={isGuest} onClick={onRsvp}>{isGuest ? 'Create an account to RSVP' : 'RSVP for Referral Hour'}</button>}
+          <button className="btn btn-secondary" onClick={() => onTravel(event.district)}>Go to Vijay Nagar</button>
+        </div>
+      </article>
+      <h3>Attendees</h3>
+      {event.attendees.length === 0
+        ? <div className="empty-state"><UserCheck size={30} /><h3>No RSVPs yet</h3><p>Be the first person to join this week.</p></div>
+        : event.attendees.map((person) => (
+          <article className="person-card" key={person.id}>
+            <div className="person-head">
+              <div className="avatar-initials">{initials(person.name)}</div>
+              <div><h3>{person.name}</h3><p>{person.headline || `${person.role} at ${person.company}`}</p></div>
+            </div>
+            <button className="btn btn-secondary btn-small" onClick={() => onSelect(person)}>View profile</button>
+          </article>
+        ))}
+    </div>
+  );
+}
+
+export interface AdminReport {
+  id: string; reporterName: string; reportedName: string; reportedId: string;
+  reason: string; status: string; createdAt: string;
+}
+export type AdminJob = Job & { status: string };
+
+export function AdminPanel({ reports, jobs, onReportStatus, onJobStatus }: {
+  reports: AdminReport[];
+  jobs: AdminJob[];
+  onReportStatus: (id: string, status: string) => void;
+  onJobStatus: (id: string, status: string) => void;
+}) {
+  return (
+    <div>
+      <h3 style={{ marginTop: 0 }}>Reports</h3>
+      {reports.length === 0
+        ? <div className="empty-state"><ShieldCheck size={30} /><h3>No reports</h3><p>The city is behaving itself.</p></div>
+        : reports.map((report) => (
+          <article className="referral-card" key={report.id}>
+            <h3>{report.reportedName}</h3>
+            <p>Reported by {report.reporterName} · {timeAgo(report.createdAt)} · <strong>{report.status}</strong></p>
+            <p>{report.reason}</p>
+            <div className="card-actions">
+              {['reviewed', 'dismissed', 'actioned', 'open'].map((status) => (
+                <button key={status} className="btn btn-secondary btn-small" disabled={report.status === status} onClick={() => onReportStatus(report.id, status)}>
+                  {status}
+                </button>
+              ))}
+            </div>
+          </article>
+        ))}
+      <h3>Job moderation</h3>
+      {jobs.map((job) => (
+        <article className="job-card" key={job.id}>
+          <h3>{job.title}</h3>
+          <p>{job.company} · {job.location} · <strong>{job.status}</strong></p>
+          <p>{job.description}</p>
+          <div className="card-actions">
+            {['approved', 'hidden', 'rejected'].map((status) => (
+              <button key={status} className="btn btn-secondary btn-small" disabled={job.status === status} onClick={() => onJobStatus(job.id, status)}>
+                {status}
+              </button>
+            ))}
+          </div>
+        </article>
+      ))}
     </div>
   );
 }

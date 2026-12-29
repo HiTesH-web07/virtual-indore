@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -12,8 +12,10 @@ import {
 } from '../db/database.js';
 import { clearSession, createSession, currentUser, hashPassword, requireUser, verifyPassword } from './auth.js';
 import { notify } from './notifications.js';
+import { sendAuthEmail } from './mailer.js';
 import { domainEvents } from '../realtime/events.js';
-import type { Connection, Conversation, Job, Message, NotificationItem, Referral } from '../../shared/types.js';
+import type { Connection, Conversation, Job, Message, NotificationItem, Referral, ReferralHour } from '../../shared/types.js';
+import { referralTransitions } from '../../shared/types.js';
 
 const intentSchema = z.enum([
   'looking_for_opportunities', 'open_to_referrals', 'hiring', 'mentoring',
@@ -65,10 +67,38 @@ function rateLimited(key: string, limit = 12, windowMs = 15 * 60 * 1000): boolea
   return existing.count > limit;
 }
 
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, value] of authAttempts) if (value.resetAt <= now) authAttempts.delete(key);
+}, 60_000).unref();
+
+function secretHash(secret: string): string {
+  return createHash('sha256').update(secret).digest('hex');
+}
+function normalizeCompany(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function isAdmin(user: UserRow): boolean {
+  return user.is_admin === 1 || (process.env.ADMIN_EMAILS || '').split(',').map((item) => item.trim().toLowerCase()).includes(user.email.toLowerCase());
+}
+function nextReferralHour(): ReferralHour {
+  // Saturday 11:00-12:00 Asia/Kolkata (UTC+05:30), computed without a date library.
+  const now = new Date();
+  const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const candidate = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 11, 0, 0));
+  let addDays = (6 - istNow.getUTCDay() + 7) % 7;
+  if (addDays === 0 && istNow.getTime() >= candidate.getTime() + 60 * 60 * 1000) addDays = 7;
+  candidate.setUTCDate(candidate.getUTCDate() + addDays);
+  const startsAt = new Date(candidate.getTime() - 5.5 * 60 * 60 * 1000);
+  const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
+  const eventKey = `referral-hour-${startsAt.toISOString().slice(0, 10)}`;
+  return { eventKey, title: 'Referral Hour', district: 'vijay-nagar', startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), rsvpCount: 0, rsvped: false, attendees: [] };
+}
+
 interface JobRow {
   id: string; title: string; company: string; location: string; district: Job['district'];
   type: string; experience: string; skills_json: string; description: string; apply_url: string;
-  posted_by: string; posted_by_name: string; expires_at: string; is_demo: number; created_at: string;
+  posted_by: string; posted_by_name: string; expires_at: string; is_demo: number; created_at: string; status?: string;
 }
 function toJob(row: JobRow): Job {
   return {
@@ -118,20 +148,30 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       JSON.stringify(defaultAvatar), now, now,
     );
     createSession(reply, id, request);
-    return { user: toCurrentUser(getUserById(id)!) };
+    const token = randomUUID() + randomUUID();
+    db.prepare('INSERT INTO auth_tokens (id,user_id,purpose,email,secret_hash,expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(randomUUID(), id, 'verify_email', parsed.data.email.toLowerCase(), secretHash(token), new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), now);
+    let devCode: string | undefined;
+    try {
+      const mail = await sendAuthEmail(parsed.data.email, 'Verify your Virtual Indore email', `Verify your email: ${(process.env.APP_URL || '')}/?verifyToken=${token}`, token);
+      devCode = mail.devCode;
+    } catch { /* account exists; user can request a fresh verification email */ }
+    return { user: toCurrentUser(getUserById(id)!), ...(devCode ? { devVerificationToken: devCode } : {}) };
   });
 
   app.post('/api/auth/login', async (request, reply) => {
-    if (rateLimited(`login:${request.ip}`)) return reply.code(429).send({ error: 'Too many attempts. Please wait and try again.' });
     const parsed = z.object({
       email: z.string().trim().email().max(160),
       password: z.string().min(1).max(128),
     }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: validationError(parsed.error) });
+    const accountKey = `login-account:${parsed.data.email.toLowerCase()}`;
+    if (rateLimited(`login:${request.ip}`) || rateLimited(accountKey, 8)) return reply.code(429).send({ error: 'Too many attempts. Please wait and try again.' });
     const user = getUserByEmail(parsed.data.email);
     if (!user || user.is_demo === 1 || !verifyPassword(parsed.data.password, user.password_hash)) {
       return reply.code(401).send({ error: 'Email or password is incorrect.' });
     }
+    authAttempts.delete(accountKey);
     createSession(reply, user.id, request);
     return { user: toCurrentUser(user) };
   });
@@ -143,8 +183,8 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const suffix = id.slice(0, 6).toUpperCase();
     db.prepare(`INSERT INTO users (
       id,email,password_hash,name,headline,role,company,skills_json,education,experience,interests_json,
-      intent,bio,avatar_json,onboarding_complete,district,created_at,updated_at
-    ) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,1,'rajwada',?,?)`).run(
+      intent,bio,avatar_json,onboarding_complete,district,is_guest,created_at,updated_at
+    ) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,1,'rajwada',1,?,?)`).run(
       id,
       `guest-${id}@guest.virtualindore.local`,
       `Guest Explorer ${suffix}`,
@@ -163,6 +203,106 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     );
     createSession(reply, id, request);
     return { user: toCurrentUser(getUserById(id)!) };
+  });
+
+
+  app.post('/api/auth/verify-email/request', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (user.is_guest === 1) return reply.code(403).send({ error: 'Guests do not have an email to verify.' });
+    if (rateLimited(`verify-request:${user.id}`, 5, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Too many verification emails. Please wait.' });
+    const token = randomUUID() + randomUUID();
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO auth_tokens (id,user_id,purpose,email,secret_hash,expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(randomUUID(), user.id, 'verify_email', user.email, secretHash(token), new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), now);
+    const mail = await sendAuthEmail(user.email, 'Verify your Virtual Indore email', `Verify your email: ${(process.env.APP_URL || '')}/?verifyToken=${token}`, token);
+    return { ok: true, ...(mail.devCode ? { devVerificationToken: mail.devCode } : {}) };
+  });
+
+  app.post('/api/auth/verify-email', async (request, reply) => {
+    const parsed = z.object({ token: z.string().min(10).max(300) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid verification token.' });
+    const row = db.prepare("SELECT * FROM auth_tokens WHERE purpose='verify_email' AND secret_hash=? AND used_at IS NULL AND expires_at>?")
+      .get(secretHash(parsed.data.token), new Date().toISOString()) as { id: string; user_id: string } | undefined;
+    if (!row) return reply.code(400).send({ error: 'Verification link is invalid or expired.' });
+    const now = new Date().toISOString();
+    db.prepare('UPDATE auth_tokens SET used_at=? WHERE id=?').run(now, row.id);
+    db.prepare('UPDATE users SET email_verified_at=?,updated_at=? WHERE id=?').run(now, now, row.user_id);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/password-reset/request', async (request, reply) => {
+    const parsed = z.object({ email: z.string().trim().email().max(160) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: validationError(parsed.error) });
+    const email = parsed.data.email.toLowerCase();
+    if (rateLimited(`reset:${request.ip}`) || rateLimited(`reset-account:${email}`, 5, 60 * 60 * 1000)) {
+      return reply.code(429).send({ error: 'Too many reset requests. Please wait.' });
+    }
+    const user = getUserByEmail(email);
+    let devCode: string | undefined;
+    if (user && user.is_demo === 0 && user.is_guest === 0) {
+      const token = randomUUID() + randomUUID();
+      const now = new Date().toISOString();
+      db.prepare('INSERT INTO auth_tokens (id,user_id,purpose,email,secret_hash,expires_at,created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(randomUUID(), user.id, 'password_reset', email, secretHash(token), new Date(Date.now() + 60 * 60 * 1000).toISOString(), now);
+      const mail = await sendAuthEmail(email, 'Reset your Virtual Indore password', `Reset your password: ${(process.env.APP_URL || '')}/?resetToken=${token}`, token);
+      devCode = mail.devCode;
+    }
+    return { ok: true, message: 'If that account exists, a reset link has been sent.', ...(devCode ? { devResetToken: devCode } : {}) };
+  });
+
+  app.post('/api/auth/password-reset', async (request, reply) => {
+    const parsed = z.object({ token: z.string().min(10).max(300), password: z.string().min(8).max(128) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: validationError(parsed.error) });
+    const row = db.prepare("SELECT * FROM auth_tokens WHERE purpose='password_reset' AND secret_hash=? AND used_at IS NULL AND expires_at>?")
+      .get(secretHash(parsed.data.token), new Date().toISOString()) as { id: string; user_id: string } | undefined;
+    if (!row) return reply.code(400).send({ error: 'Reset link is invalid or expired.' });
+    const now = new Date().toISOString();
+    db.prepare('UPDATE auth_tokens SET used_at=? WHERE id=?').run(now, row.id);
+    db.prepare('UPDATE users SET password_hash=?,updated_at=? WHERE id=?').run(hashPassword(parsed.data.password), now, row.user_id);
+    db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
+    return { ok: true };
+  });
+
+  app.post('/api/me/company-verification/request', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (user.is_guest === 1) return reply.code(403).send({ error: 'Create an account before verifying an employer.' });
+    const parsed = z.object({ company: z.string().trim().min(2).max(100), email: z.string().trim().email().max(160) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: validationError(parsed.error) });
+    const domain = parsed.data.email.split('@')[1]?.toLowerCase() || '';
+    const freeDomains = new Set(['gmail.com','yahoo.com','outlook.com','hotmail.com','icloud.com','proton.me','protonmail.com']);
+    if (!domain || freeDomains.has(domain)) return reply.code(400).send({ error: 'Use your company email address, not a personal mailbox.' });
+    if (rateLimited(`company-otp:${user.id}`, 5, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Too many codes requested. Please wait.' });
+    const code = String(randomInt(100000, 1000000));
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO auth_tokens (id,user_id,purpose,email,company,secret_hash,expires_at,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(randomUUID(), user.id, 'company_otp', parsed.data.email.toLowerCase(), parsed.data.company, secretHash(code), new Date(Date.now() + 15 * 60 * 1000).toISOString(), now);
+    const mail = await sendAuthEmail(parsed.data.email, 'Your Virtual Indore employee verification code', `Your code is ${code}. It expires in 15 minutes.`, code);
+    return { ok: true, ...(mail.devCode ? { devCode: mail.devCode } : {}) };
+  });
+
+  app.post('/api/me/company-verification/verify', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    const parsed = z.object({ email: z.string().trim().email().max(160), code: z.string().regex(/^\d{6}$/) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Enter the six-digit code.' });
+    const row = db.prepare("SELECT * FROM auth_tokens WHERE purpose='company_otp' AND user_id=? AND email=? AND used_at IS NULL AND expires_at>? ORDER BY created_at DESC LIMIT 1")
+      .get(user.id, parsed.data.email.toLowerCase(), new Date().toISOString()) as { id: string; company: string; secret_hash: string; attempts: number } | undefined;
+    if (!row) return reply.code(400).send({ error: 'Code is invalid or expired.' });
+    if (row.attempts >= 5) return reply.code(429).send({ error: 'Too many incorrect codes. Request a new one.' });
+    if (row.secret_hash !== secretHash(parsed.data.code)) {
+      db.prepare('UPDATE auth_tokens SET attempts=attempts+1 WHERE id=?').run(row.id);
+      return reply.code(400).send({ error: 'Code is incorrect.' });
+    }
+    const now = new Date().toISOString();
+    const domain = parsed.data.email.split('@')[1].toLowerCase();
+    db.prepare('UPDATE auth_tokens SET used_at=? WHERE id=?').run(now, row.id);
+    db.prepare('UPDATE users SET verified_company=?,verified_company_domain=?,company=?,updated_at=? WHERE id=?')
+      .run(row.company, domain, row.company, now, user.id);
+    const updated = getUserById(user.id)!;
+    domainEvents.emit('profile-updated', toPublicProfile(updated));
+    return { user: toCurrentUser(updated) };
   });
 
   app.post('/api/auth/logout', async (request, reply) => {
@@ -202,21 +342,30 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       q: z.string().trim().max(100).optional().default(''),
       intent: intentSchema.optional(),
       district: districtSchema.optional(),
+      page: z.coerce.number().int().min(1).max(1000).optional().default(1),
+      pageSize: z.coerce.number().int().min(1).max(50).optional().default(24),
     }).safeParse(request.query);
     if (!query.success) return reply.code(400).send({ error: validationError(query.error) });
-    const rows = db.prepare(`SELECT * FROM users WHERE id != ?
-      AND id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
-      AND id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
-      ORDER BY is_demo DESC, name ASC LIMIT 200`).all(user.id, user.id, user.id) as UserRow[];
-    const needle = query.data.q.toLowerCase();
-    const people = rows.map(toPublicProfile).filter((profile) => {
-      if (query.data.intent && profile.intent !== query.data.intent) return false;
-      if (query.data.district && profile.district !== query.data.district) return false;
-      if (!needle) return true;
-      return [profile.name, profile.headline, profile.role, profile.company, ...profile.skills]
-        .join(' ').toLowerCase().includes(needle);
-    }).map((profile) => ({ ...profile, connectionStatus: connectionState(user.id, profile.id) }));
-    return { people };
+    const clauses = [
+      'id != ?', 'is_guest = 0',
+      'id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)',
+      'id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)',
+    ];
+    const params: Array<string | number> = [user.id, user.id, user.id];
+    if (query.data.intent) { clauses.push('intent = ?'); params.push(query.data.intent); }
+    if (query.data.district) { clauses.push('district = ?'); params.push(query.data.district); }
+    if (query.data.q) {
+      const like = `%${query.data.q.replace(/[%_\\]/g, '\\$&')}%`;
+      clauses.push(`(name LIKE ? ESCAPE '\\' OR headline LIKE ? ESCAPE '\\' OR role LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\' OR skills_json LIKE ? ESCAPE '\\')`);
+      params.push(like, like, like, like, like);
+    }
+    const where = clauses.join(' AND ');
+    const total = (db.prepare(`SELECT COUNT(*) AS count FROM users WHERE ${where}`).get(...params) as { count: number }).count;
+    const offset = (query.data.page - 1) * query.data.pageSize;
+    const rows = db.prepare(`SELECT * FROM users WHERE ${where} ORDER BY is_demo DESC, name ASC LIMIT ? OFFSET ?`)
+      .all(...params, query.data.pageSize, offset) as UserRow[];
+    const people = rows.map(toPublicProfile).map((profile) => ({ ...profile, connectionStatus: connectionState(user.id, profile.id) }));
+    return { people, page: query.data.page, pageSize: query.data.pageSize, total, hasMore: offset + people.length < total };
   });
 
   app.get('/api/jobs', async (request, reply) => {
@@ -224,7 +373,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     if (!user) return;
     const rows = db.prepare(`SELECT jobs.*, users.name AS posted_by_name FROM jobs
       JOIN users ON users.id=jobs.posted_by
-      WHERE jobs.expires_at > ? ORDER BY jobs.created_at DESC LIMIT 100`)
+      WHERE jobs.expires_at > ? AND COALESCE(jobs.status,'approved')='approved' ORDER BY jobs.created_at DESC LIMIT 100`)
       .all(new Date().toISOString()) as JobRow[];
     return { jobs: rows.map(toJob) };
   });
@@ -232,6 +381,8 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.post('/api/jobs', async (request, reply) => {
     const user = requireUser(request, reply);
     if (!user) return;
+    if (user.is_guest === 1) return reply.code(403).send({ error: 'Guests cannot post jobs. Create an account first.' });
+    if (rateLimited(`jobs:${user.id}`, 5, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Job posting limit reached. Please wait before posting again.' });
     const parsed = z.object({
       title: z.string().trim().min(3).max(100),
       company: z.string().trim().min(2).max(100),
@@ -285,6 +436,7 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
   app.post('/api/connections', async (request, reply) => {
     const user = requireUser(request, reply);
     if (!user) return;
+    if (rateLimited(`connections:${user.id}`, 30, 60 * 60 * 1000)) return reply.code(429).send({ error: 'Connection request limit reached. Please wait.' });
     const parsed = z.object({
       recipientId: z.string().min(1),
       note: z.string().trim().max(500).optional().default(''),
@@ -318,7 +470,8 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       requester_id: string; recipient_id: string; status: string;
     } | undefined;
     if (!row || row.recipient_id !== user.id) return reply.code(404).send({ error: 'Connection request not found.' });
-    db.prepare('UPDATE connections SET status=?,updated_at=? WHERE id=?')
+    if (row.status !== 'pending') return reply.code(409).send({ error: 'This connection request has already been answered.' });
+    db.prepare('UPDATE connections SET status=?,updated_at=? WHERE id=? AND status=\'pending\'')
       .run(body.data.status, new Date().toISOString(), params.data.id);
     notify(row.requester_id, 'connection', 'Connection updated', `${user.name} ${body.data.status} your connection request.`);
     domainEvents.emit('user-notification', row.requester_id);
@@ -354,8 +507,10 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const recipient = getUserById(parsed.data.recipientId);
     if (!recipient || recipient.id === user.id) return reply.code(404).send({ error: 'That professional could not be found.' });
     if (blockedBetween(user.id, recipient.id)) return reply.code(403).send({ error: 'You cannot message this user.' });
-    if (recipient.is_demo === 0 && connectionState(user.id, recipient.id) !== 'accepted') {
-      return reply.code(403).send({ error: 'Connect first, then you can message each other.' });
+    const waveAccepted = Boolean(db.prepare(`SELECT 1 FROM waves WHERE status='accepted' AND
+      ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))`).get(user.id, recipient.id, recipient.id, user.id));
+    if (recipient.is_demo === 0 && connectionState(user.id, recipient.id) !== 'accepted' && !waveAccepted) {
+      return reply.code(403).send({ error: 'Connect first, or wave when you meet nearby, then you can message each other.' });
     }
     const [low, high] = [user.id, recipient.id].sort();
     let row = db.prepare('SELECT id FROM conversations WHERE user_low_id=? AND user_high_id=?')
@@ -374,7 +529,11 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     const user = requireUser(request, reply);
     if (!user) return;
     const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
-    if (!params.success) return reply.code(400).send({ error: 'Invalid conversation.' });
+    const query = z.object({
+      before: z.string().max(80).optional(),
+      limit: z.coerce.number().int().min(1).max(50).optional().default(50),
+    }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: 'Invalid conversation.' });
     const conversation = db.prepare('SELECT * FROM conversations WHERE id=?').get(params.data.id) as {
       user_low_id: string; user_high_id: string;
     } | undefined;
@@ -383,18 +542,27 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     }
     db.prepare('UPDATE messages SET read_at=? WHERE conversation_id=? AND sender_id!=? AND read_at IS NULL')
       .run(new Date().toISOString(), params.data.id, user.id);
-    const rows = db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 300')
-      .all(params.data.id) as Array<{ id: string; conversation_id: string; sender_id: string; body: string; created_at: string }>;
-    const messages: Message[] = rows.map((row) => ({
+    const cursor = query.data.before?.split('|');
+    const rows = (cursor?.length === 2
+      ? db.prepare(`SELECT * FROM messages WHERE conversation_id=?
+          AND (created_at < ? OR (created_at=? AND id < ?))
+          ORDER BY created_at DESC, id DESC LIMIT ?`)
+        .all(params.data.id, cursor[0], cursor[0], cursor[1], query.data.limit + 1)
+      : db.prepare('SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at DESC, id DESC LIMIT ?')
+        .all(params.data.id, query.data.limit + 1)) as Array<{ id: string; conversation_id: string; sender_id: string; body: string; created_at: string }>;
+    const hasMore = rows.length > query.data.limit;
+    const pageRows = rows.slice(0, query.data.limit).reverse();
+    const messages: Message[] = pageRows.map((row) => ({
       id: row.id, conversationId: row.conversation_id, senderId: row.sender_id,
       body: row.body, createdAt: row.created_at,
     }));
-    return { messages };
+    return { messages, hasMore, nextBefore: hasMore && messages[0] ? `${messages[0].createdAt}|${messages[0].id}` : null };
   });
 
   app.post('/api/conversations/:id/messages', async (request, reply) => {
     const user = requireUser(request, reply);
     if (!user) return;
+    if (rateLimited(`messages:${user.id}`, 60, 60 * 1000)) return reply.code(429).send({ error: 'Message limit reached. Please slow down.' });
     const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
     const body = z.object({ body: z.string().trim().min(1).max(2000) }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: 'Message cannot be empty.' });
@@ -487,9 +655,16 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
     }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: 'Invalid referral update.' });
     const row = db.prepare('SELECT * FROM referrals WHERE id=?').get(params.data.id) as {
-      requester_id: string; recipient_id: string;
+      requester_id: string; recipient_id: string; company: string; status: Referral['status'];
     } | undefined;
     if (!row || row.recipient_id !== user.id) return reply.code(404).send({ error: 'Referral request not found.' });
+    if (!referralTransitions[row.status].includes(body.data.status)) {
+      return reply.code(409).send({ error: `Referral cannot move from ${row.status.replaceAll('_', ' ')} to ${body.data.status.replaceAll('_', ' ')}.` });
+    }
+    if (['accepted', 'submitted'].includes(body.data.status)
+      && normalizeCompany(user.verified_company || '') !== normalizeCompany(row.company)) {
+      return reply.code(403).send({ error: `Only a verified ${row.company} employee can accept or submit this referral. Verify your company email first.` });
+    }
     db.prepare('UPDATE referrals SET status=?,updated_at=? WHERE id=?')
       .run(body.data.status, new Date().toISOString(), params.data.id);
     notify(row.requester_id, 'referral', 'Referral status updated', `${user.name} marked your referral as ${body.data.status.replaceAll('_', ' ')}.`);
@@ -539,4 +714,133 @@ export async function registerApi(app: FastifyInstance): Promise<void> {
       .run(randomUUID(), user.id, params.data.id, body.data.reason, new Date().toISOString());
     return { ok: true };
   });
+  app.get('/api/waves', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    const rows = db.prepare(`SELECT * FROM waves WHERE recipient_id=? AND status='pending' AND expires_at>?
+      ORDER BY created_at DESC`).all(user.id, new Date().toISOString()) as Array<{
+        id: string; sender_id: string; recipient_id: string; status: string; conversation_id: string | null; created_at: string;
+      }>;
+    const waves = rows.flatMap((row) => {
+      const sender = getUserById(row.sender_id);
+      if (!sender || blockedBetween(user.id, sender.id)) return [];
+      return [{ id: row.id, sender: toPublicProfile(sender), recipientId: row.recipient_id, status: row.status, conversationId: row.conversation_id || '', createdAt: row.created_at }];
+    });
+    return { waves };
+  });
+
+  app.post('/api/waves/:id/respond', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+    const body = z.object({ status: z.enum(['accepted', 'declined']) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: 'Invalid wave response.' });
+    const row = db.prepare('SELECT * FROM waves WHERE id=?').get(params.data.id) as {
+      sender_id: string; recipient_id: string; status: string; expires_at: string;
+    } | undefined;
+    if (!row || row.recipient_id !== user.id || row.status !== 'pending' || row.expires_at <= new Date().toISOString()) {
+      return reply.code(404).send({ error: 'Wave request not found or expired.' });
+    }
+    if (blockedBetween(user.id, row.sender_id)) return reply.code(403).send({ error: 'You cannot respond to this user.' });
+    let conversationId = '';
+    if (body.data.status === 'accepted') {
+      const [low, high] = [user.id, row.sender_id].sort();
+      let conversation = db.prepare('SELECT id FROM conversations WHERE user_low_id=? AND user_high_id=?')
+        .get(low, high) as { id: string } | undefined;
+      if (!conversation) {
+        const id = randomUUID();
+        const now = new Date().toISOString();
+        db.prepare("INSERT INTO conversations (id,user_low_id,user_high_id,source,created_at,updated_at) VALUES (?,?,?,'wave',?,?)")
+          .run(id, low, high, now, now);
+        conversation = { id };
+      }
+      conversationId = conversation.id;
+    }
+    db.prepare('UPDATE waves SET status=?,conversation_id=?,updated_at=? WHERE id=?')
+      .run(body.data.status, conversationId || null, new Date().toISOString(), params.data.id);
+    notify(row.sender_id, 'wave', body.data.status === 'accepted' ? 'Wave accepted' : 'Wave declined',
+      body.data.status === 'accepted' ? `${user.name} accepted your wave. You can chat now.` : `${user.name} declined your wave.`);
+    domainEvents.emit('wave-responded', { senderId: row.sender_id, recipientId: user.id, status: body.data.status, conversationId });
+    domainEvents.emit('user-notification', row.sender_id);
+    const sender = getUserById(row.sender_id);
+    return { ok: true, status: body.data.status, conversationId, profile: sender ? toPublicProfile(sender) : null };
+  });
+
+  app.get('/api/events/referral-hour', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    const event = nextReferralHour();
+    const rows = db.prepare('SELECT user_id FROM event_rsvps WHERE event_key=? ORDER BY created_at ASC').all(event.eventKey) as Array<{ user_id: string }>;
+    event.rsvpCount = rows.length;
+    event.rsvped = rows.some((row) => row.user_id === user.id);
+    event.attendees = rows.flatMap((row) => {
+      const attendee = getUserById(row.user_id);
+      return attendee && attendee.is_guest === 0 && !blockedBetween(user.id, attendee.id) ? [toPublicProfile(attendee)] : [];
+    }).slice(0, 24);
+    return { event };
+  });
+
+  app.post('/api/events/referral-hour/rsvp', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (user.is_guest === 1) return reply.code(403).send({ error: 'Create an account to RSVP for Referral Hour.' });
+    const event = nextReferralHour();
+    db.prepare('INSERT OR IGNORE INTO event_rsvps (event_key,user_id,created_at) VALUES (?,?,?)')
+      .run(event.eventKey, user.id, new Date().toISOString());
+    return { ok: true, eventKey: event.eventKey };
+  });
+
+  app.delete('/api/events/referral-hour/rsvp', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    const event = nextReferralHour();
+    db.prepare('DELETE FROM event_rsvps WHERE event_key=? AND user_id=?').run(event.eventKey, user.id);
+    return { ok: true, eventKey: event.eventKey };
+  });
+
+  app.get('/api/admin/overview', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Admin access required.' });
+    const reports = db.prepare(`SELECT reports.*, reporter.name AS reporter_name, reported.name AS reported_name
+      FROM reports JOIN users reporter ON reporter.id=reports.reporter_id
+      JOIN users reported ON reported.id=reports.reported_id
+      ORDER BY reports.created_at DESC LIMIT 100`).all() as Array<Record<string, unknown>>;
+    const jobs = db.prepare(`SELECT jobs.*, users.name AS posted_by_name FROM jobs JOIN users ON users.id=jobs.posted_by
+      ORDER BY jobs.created_at DESC LIMIT 100`).all() as JobRow[];
+    return {
+      reports: reports.map((row) => ({
+        id: row.id, reporterName: row.reporter_name, reportedName: row.reported_name, reportedId: row.reported_id,
+        reason: row.reason, status: row.status || 'open', createdAt: row.created_at,
+      })),
+      jobs: jobs.map((row) => ({ ...toJob(row), status: row.status || 'approved' })),
+    };
+  });
+
+  app.patch('/api/admin/reports/:id', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Admin access required.' });
+    const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+    const body = z.object({ status: z.enum(['open', 'reviewed', 'dismissed', 'actioned']) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: 'Invalid report update.' });
+    const now = new Date().toISOString();
+    const result = db.prepare('UPDATE reports SET status=?,resolved_at=?,resolved_by=? WHERE id=?')
+      .run(body.data.status, body.data.status === 'open' ? null : now, user.id, params.data.id);
+    if (!result.changes) return reply.code(404).send({ error: 'Report not found.' });
+    return { ok: true, status: body.data.status };
+  });
+
+  app.patch('/api/admin/jobs/:id', async (request, reply) => {
+    const user = requireUser(request, reply);
+    if (!user) return;
+    if (!isAdmin(user)) return reply.code(403).send({ error: 'Admin access required.' });
+    const params = z.object({ id: z.string().min(1) }).safeParse(request.params);
+    const body = z.object({ status: z.enum(['approved', 'hidden', 'rejected']) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: 'Invalid job update.' });
+    const result = db.prepare('UPDATE jobs SET status=? WHERE id=?').run(body.data.status, params.data.id);
+    if (!result.changes) return reply.code(404).send({ error: 'Job not found.' });
+    return { ok: true, status: body.data.status };
+  });
+
 }

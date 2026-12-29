@@ -23,6 +23,11 @@ export interface UserRow {
   portfolio_url: string;
   avatar_json: string;
   is_demo: number;
+  is_guest: number;
+  email_verified_at: string | null;
+  verified_company: string;
+  verified_company_domain: string;
+  is_admin: number;
   onboarding_complete: number;
   district: DistrictId;
   created_at: string;
@@ -162,6 +167,66 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 `);
 
+
+function addColumn(table: string, column: string, definition: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+addColumn('users', 'is_guest', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'email_verified_at', 'TEXT');
+addColumn('users', 'verified_company', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'verified_company_domain', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('conversations', 'source', "TEXT NOT NULL DEFAULT 'connection'");
+addColumn('jobs', 'status', "TEXT NOT NULL DEFAULT 'approved'");
+addColumn('reports', 'status', "TEXT NOT NULL DEFAULT 'open'");
+addColumn('reports', 'resolved_at', 'TEXT');
+addColumn('reports', 'resolved_by', 'TEXT');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,
+  email TEXT NOT NULL,
+  company TEXT NOT NULL DEFAULT '',
+  secret_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_lookup ON auth_tokens(purpose,email,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS waves (
+  id TEXT PRIMARY KEY,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_waves_recipient ON waves(recipient_id,status,created_at DESC);
+
+CREATE TABLE IF NOT EXISTS event_rsvps (
+  event_key TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(event_key,user_id)
+);
+`);
+
+/** Guests are temporary demo identities and must not accumulate forever. */
+export function cleanupExpiredGuests(now = new Date()): number {
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  return db.prepare("DELETE FROM users WHERE is_guest=1 AND created_at < ?").run(cutoff).changes;
+}
+cleanupExpiredGuests();
+const guestCleanupTimer = setInterval(() => cleanupExpiredGuests(), 60 * 60 * 1000);
+guestCleanupTimer.unref();
+
 export const defaultAvatar: AvatarConfig = {
   skinTone: '#b7794c',
   hairStyle: 'short',
@@ -205,6 +270,8 @@ export function toPublicProfile(row: UserRow): PublicProfile {
     portfolioUrl: row.portfolio_url,
     avatar,
     isDemo: row.is_demo === 1,
+    isGuest: row.is_guest === 1,
+    verifiedCompany: row.verified_company || '',
     district: row.district,
   };
 }
@@ -214,6 +281,9 @@ export function toCurrentUser(row: UserRow): CurrentUser {
     ...toPublicProfile(row),
     email: row.email,
     onboardingComplete: row.onboarding_complete === 1,
+    emailVerified: Boolean(row.email_verified_at),
+    verifiedCompanyDomain: row.verified_company_domain || '',
+    isAdmin: row.is_admin === 1 || (process.env.ADMIN_EMAILS || '').split(',').map((item) => item.trim().toLowerCase()).includes(row.email.toLowerCase()),
   };
 }
 
@@ -226,7 +296,7 @@ export function getUserByEmail(email: string): UserRow | undefined {
 }
 
 const now = new Date().toISOString();
-const demoUsers: Array<Omit<UserRow, 'password_hash' | 'created_at' | 'updated_at' | 'is_demo' | 'onboarding_complete'>> = [
+const demoUsers: Array<Omit<UserRow, 'password_hash' | 'created_at' | 'updated_at' | 'is_demo' | 'is_guest' | 'email_verified_at' | 'verified_company' | 'verified_company_domain' | 'is_admin' | 'onboarding_complete'>> = [
   {
     id: 'demo-aarav', email: 'aarav@demo.virtualindore.local', name: 'Aarav Sharma',
     headline: 'Senior Software Engineer · Building developer platforms', role: 'Senior Software Engineer', company: 'NovaStack',
@@ -292,6 +362,7 @@ INSERT OR IGNORE INTO users (
   @interests_json,@intent,@bio,@linkedin_url,@github_url,@portfolio_url,@avatar_json,1,1,@district,@now,@now)
 `);
 for (const user of demoUsers) insertDemoUser.run({ ...user, now });
+db.prepare("UPDATE users SET verified_company=company, email_verified_at=COALESCE(email_verified_at,?) WHERE is_demo=1").run(now);
 
 const expiry = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString();
 const demoJobs = [

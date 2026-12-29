@@ -3,7 +3,9 @@ import { Server, type Socket } from 'socket.io';
 import { db, getUserById, toPublicProfile } from '../db/database.js';
 import { parseCookies, SESSION_COOKIE, userFromSessionToken } from '../modules/auth.js';
 import { domainEvents } from './events.js';
-import { districtCenters, districtForPosition, type DistrictId, type PresenceUser, type PublicProfile } from '../../shared/types.js';
+import { districtSpawns, districtForPosition, type DistrictId, type PresenceState, type PresenceUser, type PublicProfile } from '../../shared/types.js';
+import { randomUUID } from 'node:crypto';
+import { notify } from '../modules/notifications.js';
 
 interface SocketData {
   userId: string;
@@ -14,6 +16,7 @@ const WORLD_BOUND = 72;
 const MAX_SPEED = 14;
 const presence = new Map<string, PresenceUser>();
 const socketsByUser = new Map<string, Set<string>>();
+const waveAttempts = new Map<string, number[]>();
 
 const demoPaths: Record<string, Array<[number, number]>> = {
   'demo-aarav': [[-38, -22], [-28, -22], [-28, -34], [-38, -34]],
@@ -28,12 +31,41 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function publicPresenceFor(viewerId: string): PresenceUser[] {
-  const blocked = new Set<string>();
+function blockedIdsFor(viewerId: string): Set<string> {
   const rows = db.prepare(`SELECT blocked_id AS id FROM blocks WHERE blocker_id=?
     UNION SELECT blocker_id AS id FROM blocks WHERE blocked_id=?`).all(viewerId, viewerId) as Array<{ id: string }>;
-  for (const row of rows) blocked.add(row.id);
-  return [...presence.values()].filter((item) => item.userId !== viewerId && !blocked.has(item.userId));
+  return new Set(rows.map((row) => row.id));
+}
+function canSee(viewerId: string, targetId: string): boolean {
+  if (viewerId === targetId) return false;
+  return !db.prepare(`SELECT 1 FROM blocks WHERE
+    (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)`).get(viewerId, targetId, targetId, viewerId);
+}
+function stateOf(item: PresenceUser): PresenceState {
+  return { userId: item.userId, position: item.position, rotation: item.rotation, moving: item.moving, district: item.district, updatedAt: item.updatedAt };
+}
+function snapshotFor(viewerId: string): { profiles: PublicProfile[]; states: PresenceState[] } {
+  const blocked = blockedIdsFor(viewerId);
+  const items = [...presence.values()].filter((item) => item.userId !== viewerId && !blocked.has(item.userId));
+  return { profiles: items.map((item) => item.profile), states: items.map(stateOf) };
+}
+function emitState(io: Server, item: PresenceUser, exceptUserId?: string): void {
+  for (const [viewerId, socketIds] of socketsByUser) {
+    if (viewerId === exceptUserId || !canSee(viewerId, item.userId)) continue;
+    for (const socketId of socketIds) io.to(socketId).emit('presence:state', stateOf(item));
+  }
+}
+function emitProfile(io: Server, item: PresenceUser, exceptUserId?: string): void {
+  for (const [viewerId, socketIds] of socketsByUser) {
+    if (viewerId === exceptUserId || !canSee(viewerId, item.userId)) continue;
+    for (const socketId of socketIds) io.to(socketId).emit('presence:profile', { profile: item.profile, state: stateOf(item) });
+  }
+}
+function emitRemove(io: Server, userId: string): void {
+  for (const [viewerId, socketIds] of socketsByUser) {
+    if (viewerId === userId) continue;
+    for (const socketId of socketIds) io.to(socketId).emit('presence:remove', userId);
+  }
 }
 
 export function attachRealtime(httpServer: HttpServer): Server {
@@ -78,7 +110,7 @@ export function attachRealtime(httpServer: HttpServer): Server {
       current.district = districtForPosition(x, z);
       current.updatedAt = Date.now();
     }
-    io.emit('presence:snapshot', [...presence.values()]);
+    for (const id of Object.keys(demoPaths)) { const item = presence.get(id); if (item) emitState(io, item); }
   }, 250);
   demoTimer.unref();
 
@@ -98,11 +130,11 @@ export function attachRealtime(httpServer: HttpServer): Server {
     socket.join(`user:${userId}`);
 
     if (!presence.has(userId)) {
-      const spawn = districtCenters[profile.district] || districtCenters.rajwada;
+      const spawn = districtSpawns[profile.district] || districtSpawns.rajwada;
       presence.set(userId, {
         userId,
         profile,
-        position: [spawn[0] + Math.random() * 4 - 2, 0, spawn[2] + Math.random() * 4 - 2],
+        position: [spawn[0] + Math.random() * 2 - 1, 0, spawn[2] + Math.random() * 2 - 1],
         rotation: Math.PI,
         moving: false,
         district: profile.district,
@@ -114,8 +146,8 @@ export function attachRealtime(httpServer: HttpServer): Server {
       current.updatedAt = Date.now();
     }
 
-    socket.emit('presence:snapshot', publicPresenceFor(userId));
-    socket.broadcast.emit('presence:upsert', presence.get(userId));
+    socket.emit('presence:snapshot', snapshotFor(userId));
+    emitProfile(io, presence.get(userId)!, userId);
 
     socket.on('presence:move', (payload: unknown) => {
       if (!payload || typeof payload !== 'object') return;
@@ -141,25 +173,61 @@ export function attachRealtime(httpServer: HttpServer): Server {
       current.moving = data.moving === true;
       current.district = districtForPosition(x, z);
       current.updatedAt = now;
-      socket.broadcast.emit('presence:upsert', current);
+      emitState(io, current, userId);
     });
 
     socket.on('presence:teleport', (district: unknown) => {
-      if (typeof district !== 'string' || !(district in districtCenters)) return;
+      if (typeof district !== 'string' || !(district in districtSpawns)) return;
       const current = presence.get(userId);
       if (!current) return;
-      const center = districtCenters[district as DistrictId];
+      const center = districtSpawns[district as DistrictId];
       current.position = [center[0], 0, center[2]];
       current.district = district as DistrictId;
       current.moving = false;
       current.updatedAt = Date.now();
-      io.emit('presence:upsert', current);
+      emitState(io, current, userId);
+    });
+
+
+    socket.on('wave:send', (payload: unknown) => {
+      if (!payload || typeof payload !== 'object') return;
+      const recipientId = (payload as { recipientId?: unknown }).recipientId;
+      if (typeof recipientId !== 'string' || recipientId === userId || !canSee(userId, recipientId)) return;
+      const sender = presence.get(userId);
+      const recipient = presence.get(recipientId);
+      if (!sender || !recipient) return;
+      const distance = Math.hypot(sender.position[0] - recipient.position[0], sender.position[2] - recipient.position[2]);
+      if (distance > 9) {
+        socket.emit('wave:error', 'Move closer before waving.');
+        return;
+      }
+      const nowMs = Date.now();
+      const attempts = (waveAttempts.get(userId) || []).filter((time) => nowMs - time < 60 * 1000);
+      if (attempts.length >= 10) {
+        socket.emit('wave:error', 'Wave limit reached. Please wait a minute.');
+        return;
+      }
+      attempts.push(nowMs);
+      waveAttempts.set(userId, attempts);
+      const recent = db.prepare(`SELECT id FROM waves WHERE sender_id=? AND recipient_id=? AND status='pending' AND expires_at>?`)
+        .get(userId, recipientId, new Date().toISOString()) as { id: string } | undefined;
+      if (recent) return;
+      const id = randomUUID();
+      const now = new Date();
+      db.prepare('INSERT INTO waves (id,sender_id,recipient_id,status,expires_at,created_at,updated_at) VALUES (?,?,?,\'pending\',?,?,?)')
+        .run(id, userId, recipientId, new Date(now.getTime() + 5 * 60 * 1000).toISOString(), now.toISOString(), now.toISOString());
+      if (!recipient.profile.isDemo) notify(recipientId, 'wave', 'Someone waved at you', `${profile.name} is nearby and would like to chat.`);
+      io.to(`user:${recipientId}`).emit('wave:request', {
+        id, sender: profile, recipientId, status: 'pending', conversationId: '', createdAt: now.toISOString(),
+      });
+      socket.emit('wave:sent', { id, recipientId });
     });
 
     socket.on('typing', (payload: unknown) => {
       if (!payload || typeof payload !== 'object') return;
       const data = payload as { recipientId?: unknown; conversationId?: unknown; isTyping?: unknown };
       if (typeof data.recipientId !== 'string' || typeof data.conversationId !== 'string') return;
+      if (!canSee(userId, data.recipientId)) return;
       io.to(`user:${data.recipientId}`).emit('typing', {
         conversationId: data.conversationId,
         senderId: userId,
@@ -173,7 +241,7 @@ export function attachRealtime(httpServer: HttpServer): Server {
       if (!sockets || sockets.size === 0) {
         socketsByUser.delete(userId);
         presence.delete(userId);
-        io.emit('presence:remove', userId);
+        emitRemove(io, userId);
       }
     });
   });
@@ -182,7 +250,7 @@ export function attachRealtime(httpServer: HttpServer): Server {
     const current = presence.get(profile.id);
     if (current) {
       current.profile = profile;
-      io.emit('presence:upsert', current);
+      emitProfile(io, current, profile.id);
     }
   });
   domainEvents.on('message-created', ({ recipientId, message }: { recipientId: string; message: unknown }) => {
@@ -195,6 +263,13 @@ export function attachRealtime(httpServer: HttpServer): Server {
   domainEvents.on('user-blocked', ({ blockerId, blockedId }: { blockerId: string; blockedId: string }) => {
     io.to(`user:${blockerId}`).emit('presence:remove', blockedId);
     io.to(`user:${blockedId}`).emit('presence:remove', blockerId);
+  });
+  domainEvents.on('wave-responded', ({ senderId, recipientId, status, conversationId }: { senderId: string; recipientId: string; status: string; conversationId: string }) => {
+    if (!canSee(senderId, recipientId)) return;
+    const recipient = getUserById(recipientId);
+    io.to(`user:${senderId}`).emit('wave:responded', {
+      status, conversationId, profile: recipient ? toPublicProfile(recipient) : null,
+    });
   });
 
   return io;

@@ -98,17 +98,19 @@ The current implementation broadcasts presence to the whole small world. At larg
 
 ## 3D city
 
-The city is stylized rather than geographically exact. Procedural geometry keeps the deployment package small and avoids paid or poorly licensed assets.
+The city uses a hybrid approach: OpenStreetMap-derived road and building-footprint layout for geographic recognition, with hand-modelled landmark façades and procedural detail for the premium semi-realistic stylised look. Whole-city photogrammetry and paid map-tile services are deliberately avoided because the project must remain free to deploy and performant on Embarko.
+
+OpenStreetMap data is © OpenStreetMap contributors and available under the Open Database License (ODbL). Any shipped OSM-derived layout must retain that attribution and make the derivative layout data available under ODbL where required. TerraPrinter/Blosm-style exports may be used as layout references, but their generic extruded buildings are not a substitute for hand-modelled Rajwada, Apollo Tower, Vijay Nagar, or New Palasia façades.
 
 Recognizable elements include:
 
-- Rajwada's sandstone façade, arches, towers, and dome
-- Vijay Nagar corporate buildings and referral signage
+- Rajwada's seven-storey central gateway, stone lower floors, wooden upper floors, balconies, and jharokhas
+- Vijay Nagar corporate buildings, shopfronts, and referral signage
 - New Palasia startup/café street
-- Apollo Tower landmark
+- Apollo Tower modelled from its real MG Road commercial-complex form
 - Roads, plaza, fountain, trees, lamps, and district signs
 
-Buildings use generated canvas textures for windows and signage. Repeated geometry and a capped device-pixel ratio help performance on mid-range laptops.
+Buildings use generated canvas textures for windows and signage. Instancing, merged geometry, quality settings, and a capped device-pixel ratio help performance on laptops and mid-range phones.
 
 ## Scaling path
 

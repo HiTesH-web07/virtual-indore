@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
@@ -7,6 +7,113 @@ export const cityColliders: Collider[] = [];
 
 function addCollider(x: number, z: number, width: number, depth: number) {
   cityColliders.push({ minX: x - width / 2, maxX: x + width / 2, minZ: z - depth / 2, maxZ: z + depth / 2 });
+}
+
+interface BoxInstance {
+  position: [number, number, number];
+  size: [number, number, number];
+  rotation?: [number, number, number];
+}
+
+function InstancedBoxes({ items, color, roughness = 0.85, metalness = 0, castShadow = true, map }: {
+  items: BoxInstance[]; color: string; roughness?: number; metalness?: number; castShadow?: boolean; map?: THREE.Texture;
+}) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    items.forEach((item, index) => {
+      euler.set(...(item.rotation || [0, 0, 0]));
+      quaternion.setFromEuler(euler);
+      matrix.compose(
+        new THREE.Vector3(...item.position),
+        quaternion,
+        new THREE.Vector3(...item.size),
+      );
+      ref.current?.setMatrixAt(index, matrix);
+    });
+    ref.current.instanceMatrix.needsUpdate = true;
+    ref.current.computeBoundingSphere();
+  }, [items]);
+  if (!items.length) return null;
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, items.length]} castShadow={castShadow} receiveShadow>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial color={color} map={map} roughness={roughness} metalness={metalness} />
+    </instancedMesh>
+  );
+}
+
+function InstancedCylinders({ items, color, roughness = 0.85, segments = 10 }: {
+  items: BoxInstance[]; color: string; roughness?: number; segments?: number;
+}) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    items.forEach((item, index) => {
+      euler.set(...(item.rotation || [0, 0, 0]));
+      quaternion.setFromEuler(euler);
+      matrix.compose(new THREE.Vector3(...item.position), quaternion, new THREE.Vector3(...item.size));
+      ref.current?.setMatrixAt(index, matrix);
+    });
+    ref.current.instanceMatrix.needsUpdate = true;
+    ref.current.computeBoundingSphere();
+  }, [items]);
+  if (!items.length) return null;
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, items.length]} castShadow receiveShadow>
+      <cylinderGeometry args={[0.5, 0.5, 1, segments]} />
+      <meshStandardMaterial color={color} roughness={roughness} />
+    </instancedMesh>
+  );
+}
+
+function heritageTexture(kind: 'stone' | 'cream' | 'wood'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512; canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  if (kind === 'stone') {
+    ctx.fillStyle = '#8b8174'; ctx.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 512; y += 52) {
+      for (let x = -40; x < 512; x += 104) {
+        const offset = (y / 52) % 2 ? 52 : 0;
+        ctx.fillStyle = (x + y) % 3 ? 'rgba(255,255,255,0.07)' : 'rgba(45,38,30,0.1)';
+        ctx.fillRect(x + offset + 3, y + 3, 98, 46);
+      }
+    }
+    ctx.strokeStyle = 'rgba(52,45,37,0.55)'; ctx.lineWidth = 3;
+    for (let y = 0; y <= 512; y += 52) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
+    for (let y = 0; y < 512; y += 52) for (let x = ((y / 52) % 2) * 52; x <= 512; x += 104) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 52); ctx.stroke(); }
+  } else if (kind === 'cream') {
+    ctx.fillStyle = '#eadbbd'; ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = i % 2 ? 'rgba(122,84,45,0.055)' : 'rgba(255,255,255,0.09)';
+      ctx.fillRect((i * 83) % 512, (i * 151) % 512, 3, 3);
+    }
+    ctx.fillStyle = 'rgba(122,84,45,0.13)';
+    for (let y = 0; y < 512; y += 86) ctx.fillRect(0, y, 512, 2);
+  } else {
+    ctx.fillStyle = '#6d4128'; ctx.fillRect(0, 0, 512, 512);
+    for (let x = 0; x < 512; x += 42) {
+      ctx.fillStyle = x % 84 ? 'rgba(255,220,170,0.07)' : 'rgba(35,18,10,0.16)';
+      ctx.fillRect(x, 0, 20, 512);
+      ctx.fillStyle = 'rgba(35,18,10,0.5)'; ctx.fillRect(x, 0, 2, 512);
+    }
+    for (let i = 0; i < 90; i++) {
+      ctx.strokeStyle = 'rgba(45,24,13,0.18)'; ctx.beginPath();
+      const x = (i * 61) % 512; ctx.moveTo(x, 0); ctx.bezierCurveTo(x + 8, 150, x - 8, 330, x + 4, 512); ctx.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping; texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 2);
+  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
+  return texture;
 }
 
 function buildingTexture(base: string, windowColor: string): THREE.CanvasTexture {
@@ -80,88 +187,36 @@ interface BuildingSpec {
   x: number; z: number; width: number; depth: number; height: number; color: string; roof: string;
 }
 
-function Building({ spec, texture }: { spec: BuildingSpec; texture: THREE.Texture }) {
+function BuildingsInstanced({ specs, textures }: { specs: BuildingSpec[]; textures: THREE.Texture[] }) {
+  const bodies = textures.map((_, textureIndex) => specs
+    .filter((__, index) => index % textures.length === textureIndex)
+    .map((spec) => ({ position: [spec.x, spec.height / 2, spec.z] as [number, number, number], size: [spec.width, spec.height, spec.depth] as [number, number, number] })));
+  const roofs = useMemo(() => {
+    const groups = new Map<string, BoxInstance[]>();
+    for (const spec of specs) {
+      const items = groups.get(spec.roof) || [];
+      items.push({ position: [spec.x, spec.height + 0.28, spec.z], size: [spec.width + 0.5, 0.55, spec.depth + 0.5] });
+      items.push({ position: [spec.x, 2.62, spec.z + spec.depth / 2 + 0.42], size: [Math.min(spec.width * 0.72, 7.5), 0.16, 1.15], rotation: [0.22, 0, 0] });
+      groups.set(spec.roof, items);
+    }
+    return [...groups.entries()];
+  }, [specs]);
+  const entrances = specs.map((spec) => ({ position: [spec.x, 1.15, spec.z + spec.depth / 2 + 0.04] as [number, number, number], size: [Math.min(3.2, spec.width * 0.42), 2.3, 0.08] as [number, number, number] }));
+  const signStrips = specs.map((spec) => ({ position: [spec.x, 3.15, spec.z + spec.depth / 2 + 0.07] as [number, number, number], size: [Math.min(spec.width * 0.68, 7), 0.62, 0.08] as [number, number, number] }));
+  const rooftopUnits = specs.map((spec) => ({ position: [spec.x - spec.width * 0.24, spec.height + 0.95, spec.z - spec.depth * 0.18] as [number, number, number], size: [1.7, 0.8, 1.35] as [number, number, number] }));
   return (
-    <group position={[spec.x, 0, spec.z]}>
-      <mesh position={[0, spec.height / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[spec.width, spec.height, spec.depth]} />
-        <meshStandardMaterial map={texture} roughness={0.78} />
-      </mesh>
-      <mesh position={[0, spec.height + 0.28, 0]} castShadow>
-        <boxGeometry args={[spec.width + 0.5, 0.55, spec.depth + 0.5]} />
-        <meshStandardMaterial color={spec.roof} roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 1.15, spec.depth / 2 + 0.035]}>
-        <planeGeometry args={[Math.min(3.2, spec.width * 0.42), 2.3]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.15} />
-      </mesh>
-      <mesh position={[0, 2.62, spec.depth / 2 + 0.42]} rotation={[0.22, 0, 0]} castShadow>
-        <boxGeometry args={[Math.min(spec.width * 0.72, 7.5), 0.16, 1.15]} />
-        <meshStandardMaterial color={spec.roof} roughness={0.72} />
-      </mesh>
-      <mesh position={[0, 3.15, spec.depth / 2 + 0.06]}>
-        <planeGeometry args={[Math.min(spec.width * 0.68, 7), 0.62]} />
-        <meshStandardMaterial color="#f8fafc" emissive="#facc15" emissiveIntensity={0.16} roughness={0.5} />
-      </mesh>
-      {[-spec.width / 2 + 0.28, spec.width / 2 - 0.28].map((x) => (
-        <mesh key={x} position={[x, spec.height / 2, spec.depth / 2 + 0.08]} castShadow>
-          <boxGeometry args={[0.34, spec.height, 0.18]} />
-          <meshStandardMaterial color="rgba(255,255,255,0.72)" roughness={0.65} />
-        </mesh>
-      ))}
-      <mesh position={[-spec.width * 0.24, spec.height + 0.95, -spec.depth * 0.18]} castShadow>
-        <boxGeometry args={[1.7, 0.8, 1.35]} />
-        <meshStandardMaterial color="#94a3b8" roughness={0.62} metalness={0.28} />
-      </mesh>
-      <mesh position={[spec.width * 0.27, spec.height + 1.05, spec.depth * 0.12]} castShadow>
-        <cylinderGeometry args={[0.72, 0.72, 1.1, 18]} />
-        <meshStandardMaterial color="#1f2937" roughness={0.78} />
-      </mesh>
+    <group>
+      {bodies.map((items, index) => <InstancedBoxes key={index} items={items} color="#ffffff" map={textures[index]} roughness={0.78} />)}
+      {roofs.map(([color, items]) => <InstancedBoxes key={color} items={items} color={color} roughness={0.85} />)}
+      <InstancedBoxes items={entrances} color="#0f172a" roughness={0.35} metalness={0.15} castShadow={false} />
+      <InstancedBoxes items={signStrips} color="#f8fafc" roughness={0.5} castShadow={false} />
+      <InstancedBoxes items={rooftopUnits} color="#94a3b8" roughness={0.62} metalness={0.28} />
     </group>
   );
 }
 
-function Tree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
-  return (
-    <group position={position} scale={scale}>
-      <mesh position={[0, 0.9, 0]} castShadow>
-        <cylinderGeometry args={[0.14, 0.2, 1.8, 8]} />
-        <meshStandardMaterial color="#5b3a29" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 2.35, 0]} castShadow>
-        <sphereGeometry args={[1.05, 18, 14]} />
-        <meshStandardMaterial color="#2f6b3a" roughness={0.9} />
-      </mesh>
-      <mesh position={[0.55, 1.95, 0.25]} castShadow>
-        <sphereGeometry args={[0.72, 16, 12]} />
-        <meshStandardMaterial color="#3d7d45" roughness={0.9} />
-      </mesh>
-      <mesh position={[-0.5, 2.05, -0.2]} castShadow>
-        <sphereGeometry args={[0.68, 16, 12]} />
-        <meshStandardMaterial color="#275c34" roughness={0.9} />
-      </mesh>
-    </group>
-  );
-}
-
-function Lamp({ position }: { position: [number, number, number] }) {
-  return (
-    <group position={position}>
-      <mesh position={[0, 2.2, 0]} castShadow>
-        <cylinderGeometry args={[0.06, 0.09, 4.4, 8]} />
-        <meshStandardMaterial color="#1f2937" roughness={0.55} metalness={0.35} />
-      </mesh>
-      <mesh position={[0, 4.55, 0]}>
-        <sphereGeometry args={[0.24, 16, 12]} />
-        <meshStandardMaterial color="#fde68a" emissive="#f59e0b" emissiveIntensity={1.8} />
-      </mesh>
-      <pointLight position={[0, 4.5, 0]} intensity={2.2} distance={9} color="#fbbf24" />
-    </group>
-  );
-}
-
-function Sign({ position, rotationY = 0, title, subtitle, width = 12, background }: {
-  position: [number, number, number]; rotationY?: number; title: string; subtitle: string; width?: number; background?: string;
+function Sign({ position, rotationY = 0, title, subtitle = '', width = 12, background, poles = true }: {
+  position: [number, number, number]; rotationY?: number; title: string; subtitle?: string; width?: number; background?: string; poles?: boolean;
 }) {
   const texture = useMemo(() => signTexture(title, subtitle, background), [title, subtitle, background]);
   return (
@@ -174,7 +229,7 @@ function Sign({ position, rotationY = 0, title, subtitle, width = 12, background
         <planeGeometry args={[width - 0.25, width / 4 - 0.25]} />
         <meshBasicMaterial map={texture} />
       </mesh>
-      {[-width * 0.36, width * 0.36].map((x) => (
+      {poles && [-width * 0.36, width * 0.36].map((x) => (
         <mesh key={x} position={[x, -width / 4, -0.1]} castShadow>
           <cylinderGeometry args={[0.12, 0.16, width / 2, 10]} />
           <meshStandardMaterial color="#334155" roughness={0.6} metalness={0.25} />
@@ -229,46 +284,19 @@ function surfaceTexture(kind: 'plaza' | 'pavement' | 'grass'): THREE.CanvasTextu
 function Bench({ position, rotationY = 0 }: { position: [number, number, number]; rotationY?: number }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {[0, 0.28, 0.56].map((z) => (
-        <mesh key={z} position={[0, 0.55, z - 0.28]} castShadow>
-          <boxGeometry args={[2.4, 0.12, 0.22]} />
-          <meshStandardMaterial color="#7c4a2d" roughness={0.82} />
-        </mesh>
-      ))}
-      {[0.82, 1.08].map((y) => (
-        <mesh key={y} position={[0, y, -0.42]} rotation={[-0.12, 0, 0]} castShadow>
-          <boxGeometry args={[2.4, 0.16, 0.1]} />
-          <meshStandardMaterial color="#8a5a3b" roughness={0.82} />
-        </mesh>
-      ))}
-      {[-0.95, 0.95].map((x) => (
-        <mesh key={x} position={[x, 0.28, 0]} castShadow>
-          <boxGeometry args={[0.14, 0.56, 0.72]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.55} metalness={0.35} />
-        </mesh>
-      ))}
+      <mesh position={[0, 0.55, 0]} castShadow><boxGeometry args={[2.4, 0.14, 0.78]} /><meshStandardMaterial color="#7c4a2d" roughness={0.82} /></mesh>
+      <mesh position={[0, 0.95, -0.42]} rotation={[-0.12, 0, 0]} castShadow><boxGeometry args={[2.4, 0.48, 0.1]} /><meshStandardMaterial color="#8a5a3b" roughness={0.82} /></mesh>
+      <InstancedBoxes items={[-0.95, 0.95].map((x) => ({ position: [x, 0.28, 0], size: [0.14, 0.56, 0.72] }))} color="#1f2937" roughness={0.55} metalness={0.35} />
     </group>
   );
 }
 
 function Planter({ position, color = '#db2777' }: { position: [number, number, number]; color?: string }) {
-  const flowers = [[-0.7, -0.25], [-0.25, 0.3], [0.2, -0.3], [0.65, 0.22], [0, 0]];
   return (
     <group position={position}>
-      <mesh position={[0, 0.38, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2.2, 0.76, 1]} />
-        <meshStandardMaterial color="#6b4a35" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.86, 0]} castShadow>
-        <boxGeometry args={[2.05, 0.34, 0.86]} />
-        <meshStandardMaterial color="#2f6b3a" roughness={0.95} />
-      </mesh>
-      {flowers.map(([x, z], index) => (
-        <mesh key={index} position={[x, 1.12, z]}>
-          <sphereGeometry args={[0.13, 12, 8]} />
-          <meshStandardMaterial color={index % 2 ? '#facc15' : color} roughness={0.65} />
-        </mesh>
-      ))}
+      <mesh position={[0, 0.38, 0]} castShadow receiveShadow><boxGeometry args={[2.2, 0.76, 1]} /><meshStandardMaterial color="#6b4a35" roughness={0.9} /></mesh>
+      <mesh position={[0, 0.86, 0]} castShadow><boxGeometry args={[2.05, 0.34, 0.86]} /><meshStandardMaterial color="#2f6b3a" roughness={0.95} /></mesh>
+      <mesh position={[0, 1.08, 0]}><boxGeometry args={[1.8, 0.16, 0.58]} /><meshStandardMaterial color={color} roughness={0.65} /></mesh>
     </group>
   );
 }
@@ -276,16 +304,8 @@ function Planter({ position, color = '#db2777' }: { position: [number, number, n
 function Hedge({ position, length = 6, rotationY = 0 }: { position: [number, number, number]; length?: number; rotationY?: number }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-        <boxGeometry args={[length, 1.1, 0.9]} />
-        <meshStandardMaterial color="#285c36" roughness={0.98} />
-      </mesh>
-      {Array.from({ length: Math.max(3, Math.floor(length / 1.4)) }, (_, i) => (
-        <mesh key={i} position={[-length / 2 + 0.7 + i * 1.35, 1.08, 0]} castShadow>
-          <sphereGeometry args={[0.58, 14, 10]} />
-          <meshStandardMaterial color={i % 2 ? '#357047' : '#2c653c'} roughness={0.98} />
-        </mesh>
-      ))}
+      <mesh position={[0, 0.55, 0]} castShadow receiveShadow><boxGeometry args={[length, 1.1, 0.9]} /><meshStandardMaterial color="#285c36" roughness={0.98} /></mesh>
+      <mesh position={[0, 1.08, 0]} castShadow><boxGeometry args={[length * 0.96, 0.42, 0.72]} /><meshStandardMaterial color="#357047" roughness={0.98} /></mesh>
     </group>
   );
 }
@@ -309,12 +329,7 @@ function CafeSet({ position, rotationY = 0, color = '#b45309' }: { position: [nu
         <cylinderGeometry args={[0.08, 0.12, 0.8, 10]} />
         <meshStandardMaterial color="#334155" roughness={0.55} metalness={0.3} />
       </mesh>
-      {[-1.05, 1.05].map((x) => (
-        <group key={x} position={[x, 0, 0]} rotation={[0, x > 0 ? -Math.PI / 2 : Math.PI / 2, 0]}>
-          <mesh position={[0, 0.5, 0]} castShadow><boxGeometry args={[0.58, 0.1, 0.55]} /><meshStandardMaterial color="#1f2937" roughness={0.7} /></mesh>
-          <mesh position={[0, 0.88, -0.27]} castShadow><boxGeometry args={[0.58, 0.72, 0.09]} /><meshStandardMaterial color="#1f2937" roughness={0.7} /></mesh>
-        </group>
-      ))}
+      <InstancedBoxes items={[-1.05, 1.05].map((x) => ({ position: [x, 0.62, 0], size: [0.58, 0.95, 0.58] }))} color="#1f2937" roughness={0.7} />
     </group>
   );
 }
@@ -331,15 +346,23 @@ function StringLights({ from, to, sag = 1.1 }: { from: [number, number, number];
     });
   }, [from, to, sag]);
   const line = useMemo(() => new THREE.BufferGeometry().setFromPoints(points), [points]);
+  const bulbs = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (!bulbs.current) return;
+    const matrix = new THREE.Matrix4();
+    points.slice(1, -1).forEach((point, index) => {
+      matrix.makeTranslation(point.x, point.y, point.z);
+      bulbs.current?.setMatrixAt(index, matrix);
+    });
+    bulbs.current.instanceMatrix.needsUpdate = true;
+  }, [points]);
   return (
     <group>
       <primitive object={new THREE.Line(line, new THREE.LineBasicMaterial({ color: '#1f2937', transparent: true, opacity: 0.72 }))} />
-      {points.slice(1, -1).map((point, index) => (
-        <mesh key={index} position={point.toArray()}>
-          <sphereGeometry args={[0.11, 12, 8]} />
-          <meshStandardMaterial color="#fde68a" emissive="#f59e0b" emissiveIntensity={2.4} />
-        </mesh>
-      ))}
+      <instancedMesh ref={bulbs} args={[undefined, undefined, 15]}>
+        <sphereGeometry args={[0.11, 12, 8]} />
+        <meshStandardMaterial color="#fde68a" emissive="#f59e0b" emissiveIntensity={2.4} />
+      </instancedMesh>
     </group>
   );
 }
@@ -366,14 +389,8 @@ function Car({ position, rotationY = 0, color = '#2563eb' }: { position: [number
     <group position={position} rotation={[0, rotationY, 0]}>
       <mesh position={[0, 0.62, 0]} castShadow><boxGeometry args={[2.05, 0.72, 4.35]} /><meshStandardMaterial color={color} roughness={0.32} metalness={0.28} /></mesh>
       <mesh position={[0, 1.18, -0.18]} castShadow><boxGeometry args={[1.78, 0.68, 2.25]} /><meshStandardMaterial color="#172554" roughness={0.18} metalness={0.22} /></mesh>
-      {[-0.92, 0.92].map((x) => [-1.42, 1.42].map((z) => (
-        <mesh key={`${x}-${z}`} position={[x, 0.38, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.38, 0.38, 0.28, 20]} /><meshStandardMaterial color="#111827" roughness={0.82} />
-        </mesh>
-      )))}
-      {[-0.68, 0.68].map((x) => (
-        <mesh key={x} position={[x, 0.68, 2.19]}><circleGeometry args={[0.16, 16]} /><meshStandardMaterial color="#fef9c3" emissive="#facc15" emissiveIntensity={1.4} /></mesh>
-      ))}
+      <InstancedCylinders items={[-0.92, 0.92].flatMap((x) => [-1.42, 1.42].map((z) => ({ position: [x, 0.38, z] as [number, number, number], size: [0.76, 0.28, 0.76] as [number, number, number], rotation: [0, 0, Math.PI / 2] as [number, number, number] })))} color="#111827" roughness={0.82} segments={16} />
+      <mesh position={[0, 0.68, 2.19]}><boxGeometry args={[1.45, 0.22, 0.05]} /><meshStandardMaterial color="#fef9c3" emissive="#facc15" emissiveIntensity={1.1} /></mesh>
     </group>
   );
 }
@@ -385,11 +402,7 @@ function AutoRickshaw({ position, rotationY = 0 }: { position: [number, number, 
       <mesh position={[0, 1.55, -0.48]} castShadow><boxGeometry args={[1.62, 0.78, 1.85]} /><meshStandardMaterial color="#111827" roughness={0.72} /></mesh>
       <mesh position={[0, 0.92, 1.18]} castShadow><boxGeometry args={[1.28, 0.78, 0.72]} /><meshStandardMaterial color="#facc15" roughness={0.45} /></mesh>
       <mesh position={[0, 1.32, 0.72]} rotation={[-0.28, 0, 0]}><planeGeometry args={[1.28, 0.78]} /><meshStandardMaterial color="#bae6fd" roughness={0.16} metalness={0.18} transparent opacity={0.82} /></mesh>
-      {[[-0.72, -0.95], [0.72, -0.95], [0, 1.28]].map(([x, z]) => (
-        <mesh key={`${x}-${z}`} position={[x, 0.34, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.34, 0.34, 0.24, 18]} /><meshStandardMaterial color="#111827" roughness={0.85} />
-        </mesh>
-      ))}
+      <InstancedCylinders items={[[-0.72, -0.95], [0.72, -0.95], [0, 1.28]].map(([x, z]) => ({ position: [x, 0.34, z] as [number, number, number], size: [0.68, 0.24, 0.68] as [number, number, number], rotation: [0, 0, Math.PI / 2] as [number, number, number] }))} color="#111827" roughness={0.85} segments={16} />
     </group>
   );
 }
@@ -424,39 +437,29 @@ function Clouds() {
   return (
     <group ref={group}>
       {clouds.map(([x, y, z, scale], index) => (
-        <group key={index} position={[x, y, z]} scale={scale}>
-          {[[0, 0, 0, 4.8], [3.6, -0.4, 0.4, 3.6], [-3.8, -0.5, -0.2, 3.4], [1.2, 1.1, -0.4, 3.2]].map(([cx, cy, cz, r], i) => (
-            <mesh key={i} position={[cx, cy, cz]} scale={[1.45, 0.52, 0.82]}>
-              <sphereGeometry args={[r, 20, 14]} />
-              <meshStandardMaterial color="#ffffff" roughness={1} transparent opacity={0.82} />
-            </mesh>
-          ))}
-        </group>
+        <mesh key={index} position={[x, y, z]} scale={[scale * 1.8, scale * 0.55, scale]}>
+          <sphereGeometry args={[4.8, 20, 14]} />
+          <meshStandardMaterial color="#ffffff" roughness={1} transparent opacity={0.8} />
+        </mesh>
       ))}
     </group>
   );
 }
 
 function DistantSkyline() {
-  const buildings = useMemo(() => Array.from({ length: 42 }, (_, i) => {
+  const buildings = useMemo<BoxInstance[]>(() => Array.from({ length: 42 }, (_, i) => {
     const angle = (i / 42) * Math.PI * 2;
     const radius = 104 + (i % 5) * 7;
+    const height = 18 + ((i * 17) % 34);
     return {
-      x: Math.cos(angle) * radius,
-      z: Math.sin(angle) * radius - 8,
-      width: 9 + (i % 4) * 3,
-      height: 18 + ((i * 17) % 34),
-      depth: 9 + (i % 3) * 3,
+      position: [Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius - 8],
+      size: [9 + (i % 4) * 3, height, 9 + (i % 3) * 3],
+      rotation: [0, -angle, 0],
     };
   }), []);
   return (
     <group>
-      {buildings.map((building, index) => (
-        <mesh key={index} position={[building.x, building.height / 2, building.z]}>
-          <boxGeometry args={[building.width, building.height, building.depth]} />
-          <meshStandardMaterial color={index % 3 ? '#7d94ad' : '#93a8ba'} roughness={1} transparent opacity={0.58} />
-        </mesh>
-      ))}
+      <InstancedBoxes items={buildings} color="#879db2" roughness={1} castShadow={false} />
       {[-92, 92].map((x) => (
         <mesh key={x} position={[x, 7, 58]} scale={[1.7, 0.42, 0.8]}>
           <sphereGeometry args={[34, 24, 14]} />
@@ -469,7 +472,17 @@ function DistantSkyline() {
 
 function AnimatedFountainDetails() {
   const ring = useRef<THREE.Mesh>(null);
-  const droplets = useRef<THREE.Group>(null);
+  const droplets = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (!droplets.current) return;
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < 18; i++) {
+      const angle = (i / 18) * Math.PI * 2;
+      matrix.makeTranslation(Math.cos(angle) * 1.45, 2.35 + (i % 3) * 0.22, Math.sin(angle) * 1.45);
+      droplets.current.setMatrixAt(i, matrix);
+    }
+    droplets.current.instanceMatrix.needsUpdate = true;
+  }, []);
   useFrame((state) => {
     const t = state.clock.elapsedTime;
     if (ring.current) {
@@ -485,156 +498,377 @@ function AnimatedFountainDetails() {
         <ringGeometry args={[2.15, 2.32, 48]} />
         <meshBasicMaterial color="#e0f2fe" transparent opacity={0.45} />
       </mesh>
-      <group ref={droplets}>
-        {Array.from({ length: 18 }, (_, i) => {
-          const angle = (i / 18) * Math.PI * 2;
-          return (
-            <mesh key={i} position={[Math.cos(angle) * 1.45, 2.35 + (i % 3) * 0.22, Math.sin(angle) * 1.45]}>
-              <sphereGeometry args={[0.09, 10, 8]} />
-              <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.55} transparent opacity={0.88} />
-            </mesh>
-          );
-        })}
-      </group>
-      <AnimatedFountainDetails />
+      <instancedMesh ref={droplets} args={[undefined, undefined, 18]}>
+        <sphereGeometry args={[0.09, 10, 8]} />
+        <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.55} transparent opacity={0.88} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function PalmTree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
+  const fronds = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (!fronds.current) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    for (let i = 0; i < 9; i++) {
+      const angle = (i / 9) * Math.PI * 2;
+      euler.set(Math.sin(angle) * 0.72, -angle, Math.cos(angle) * 0.72);
+      quaternion.setFromEuler(euler);
+      matrix.compose(
+        new THREE.Vector3(Math.cos(angle) * 1.45, 7.15, Math.sin(angle) * 1.45),
+        quaternion,
+        new THREE.Vector3(1, 1, 1),
+      );
+      fronds.current.setMatrixAt(i, matrix);
+    }
+    fronds.current.instanceMatrix.needsUpdate = true;
+  }, []);
+  return (
+    <group position={position} scale={scale}>
+      <mesh position={[0, 3.4, 0]} rotation={[0, 0, 0.06]} castShadow>
+        <cylinderGeometry args={[0.16, 0.28, 6.8, 10]} />
+        <meshStandardMaterial color="#7a5a3d" roughness={0.95} />
+      </mesh>
+      <instancedMesh ref={fronds} args={[undefined, undefined, 9]} castShadow>
+        <coneGeometry args={[0.34, 3.4, 6]} />
+        <meshStandardMaterial color="#2f7d43" roughness={0.95} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function AhilyabaiStatue() {
+  return (
+    <group position={[0, 0, -11.5]}>
+      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
+        <boxGeometry args={[4.6, 1.1, 3.4]} />
+        <meshStandardMaterial color="#d8d2c4" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 1.45, 0]} castShadow>
+        <boxGeometry args={[3.2, 0.75, 2.5]} />
+        <meshStandardMaterial color="#f2ead8" roughness={0.78} />
+      </mesh>
+      {/* Seated white-marble figure, kept abstract and respectful. */}
+      <mesh position={[0, 2.25, 0.15]} castShadow>
+        <coneGeometry args={[0.92, 1.55, 20]} />
+        <meshStandardMaterial color="#fbf7ec" roughness={0.62} />
+      </mesh>
+      <mesh position={[0, 3.25, 0.05]} castShadow>
+        <sphereGeometry args={[0.42, 20, 14]} />
+        <meshStandardMaterial color="#fbf7ec" roughness={0.62} />
+      </mesh>
+      <mesh position={[0, 2.78, -0.48]} rotation={[0.35, 0, 0]}>
+        <torusGeometry args={[0.48, 0.075, 10, 28]} />
+        <meshStandardMaterial color="#f59e0b" emissive="#b45309" emissiveIntensity={0.22} roughness={0.65} />
+      </mesh>
+      {[-1.45, 1.45].map((x) => [-1.05, 1.05].map((z) => (
+        <mesh key={`${x}-${z}`} position={[x, 2.75, z]} castShadow>
+          <cylinderGeometry args={[0.09, 0.12, 3.7, 10]} />
+          <meshStandardMaterial color="#e7ddc8" roughness={0.8} />
+        </mesh>
+      )))}
+      <mesh position={[0, 4.85, 0]} castShadow>
+        <coneGeometry args={[2.35, 1.05, 8]} />
+        <meshStandardMaterial color="#f5efe0" roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 5.65, 0]} castShadow>
+        <coneGeometry args={[0.16, 0.65, 10]} />
+        <meshStandardMaterial color="#b45309" roughness={0.55} metalness={0.25} />
+      </mesh>
+      <Sign position={[0, 1.05, -1.78]} title="DEVI AHILYABAI" subtitle="Rajwada, Indore" width={4.2} background="#7c2d12" />
+    </group>
+  );
+}
+
+function ElephantStatue({ position, rotationY = 0 }: { position: [number, number, number]; rotationY?: number }) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0.35, 0]} castShadow><boxGeometry args={[2.2, 0.7, 1.25]} /><meshStandardMaterial color="#cfc7b4" roughness={0.88} /></mesh>
+      <mesh position={[0, 1.25, 0]} castShadow><sphereGeometry args={[0.82, 18, 12]} /><meshStandardMaterial color="#ddd5c2" roughness={0.88} /></mesh>
+      <mesh position={[0.82, 1.35, 0]} castShadow><sphereGeometry args={[0.48, 16, 12]} /><meshStandardMaterial color="#ddd5c2" roughness={0.88} /></mesh>
+      <mesh position={[1.28, 0.95, 0]} rotation={[0, 0, 0.35]} castShadow><cylinderGeometry args={[0.11, 0.16, 0.95, 10]} /><meshStandardMaterial color="#ddd5c2" roughness={0.88} /></mesh>
+      {[-0.48, 0.48].map((x) => [-0.34, 0.34].map((z) => (
+        <mesh key={`${x}-${z}`} position={[x, 0.78, z]} castShadow><cylinderGeometry args={[0.16, 0.19, 0.9, 10]} /><meshStandardMaterial color="#cfc7b4" roughness={0.88} /></mesh>
+      )))}
     </group>
   );
 }
 
 function Rajwada() {
-  const arches = Array.from({ length: 9 }, (_, i) => -14.4 + i * 3.6);
-  const windows = Array.from({ length: 11 }, (_, i) => -15 + i * 3);
+  const textures = useMemo(() => ({
+    stone: heritageTexture('stone'),
+    cream: heritageTexture('cream'),
+    wood: heritageTexture('wood'),
+  }), []);
+
+  // Seven-storey central gateway with five-storey side wings. The façade is
+  // hand-modelled from Rajwada reference photos: grey stone lower floors,
+  // cream upper walls, dark timber balconies/jharokhas and no generic dome.
+  const facade = useMemo(() => {
+    const darkOpenings: BoxInstance[] = [];
+    const timberFrames: BoxInstance[] = [];
+    const shutters: BoxInstance[] = [];
+    const balconySlabs: BoxInstance[] = [];
+    const balusters: BoxInstance[] = [];
+    const columns: BoxInstance[] = [];
+    const cornices: BoxInstance[] = [];
+    const archTrim: BoxInstance[] = [];
+
+    const addWindow = (x: number, y: number, width = 1.55, height = 2.25, balcony = true) => {
+      timberFrames.push({ position: [x, y, -3.68], size: [width + 0.34, height + 0.34, 0.18] });
+      darkOpenings.push({ position: [x, y, -3.8], size: [width, height, 0.12] });
+      shutters.push({ position: [x - width * 0.27, y, -3.88], size: [width * 0.42, height * 0.9, 0.08] });
+      shutters.push({ position: [x + width * 0.27, y, -3.88], size: [width * 0.42, height * 0.9, 0.08] });
+      if (balcony) {
+        balconySlabs.push({ position: [x, y - height / 2 - 0.28, -4.18], size: [width + 0.72, 0.18, 1.05] });
+        for (let i = -2; i <= 2; i++) {
+          balusters.push({ position: [x + i * (width / 4.4), y - height / 2 + 0.12, -4.62], size: [0.09, 0.68, 0.09] });
+        }
+        balconySlabs.push({ position: [x, y - height / 2 + 0.48, -4.62], size: [width + 0.62, 0.1, 0.1] });
+      }
+    };
+
+    // Ground and first stone floors: repeated arched openings across wings.
+    for (const x of [-15.6, -12.4, -9.2, 9.2, 12.4, 15.6]) {
+      darkOpenings.push({ position: [x, 2.55, -3.72], size: [2.05, 5.1, 0.16] });
+      archTrim.push({ position: [x, 5.28, -3.82], size: [2.45, 0.34, 0.18] });
+      addWindow(x, 8.55, 1.35, 1.95, false);
+    }
+    // Central gateway upper floors (floors 3-7).
+    for (let floor = 0; floor < 5; floor++) {
+      const y = 10.1 + floor * 3.05;
+      for (const x of [-4.35, 0, 4.35]) addWindow(x, y, x === 0 ? 1.85 : 1.45, 2.3, true);
+      cornices.push({ position: [0, y - 1.72, -3.86], size: [13.7, 0.28, 0.42] });
+    }
+    // Side-wing wooden upper floors.
+    for (let floor = 0; floor < 3; floor++) {
+      const y = 11.65 + floor * 2.9;
+      for (const x of [-15.4, -12.2, -9, 9, 12.2, 15.4]) addWindow(x, y, 1.35, 2.05, true);
+    }
+    for (const y of [6.85, 9.85, 17.65, 24.65]) {
+      cornices.push({ position: [0, y, -3.9], size: [y > 20 ? 14.2 : 37.2, 0.42, 0.55] });
+    }
+    for (let i = 0; i < 13; i++) {
+      const x = -16.8 + i * 2.8;
+      if (Math.abs(x) < 3.4) continue;
+      columns.push({ position: [x, 3.25, -4.28], size: [0.52, 6.5, 0.52] });
+      timberFrames.push({ position: [x, 6.68, -4.28], size: [0.86, 0.36, 0.86] });
+    }
+    return { darkOpenings, timberFrames, shutters, balconySlabs, balusters, columns, cornices, archTrim };
+  }, []);
+
+  const railingPosts = useMemo<BoxInstance[]>(() => Array.from({ length: 25 }, (_, i) => ({
+    position: [-16.8 + i * 1.4, 0.62, -6.4], size: [0.09, 1.24, 0.09],
+  })), []);
+
   return (
     <group position={[0, 0, 38]}>
-      <mesh position={[0, 6.5, 0]} castShadow receiveShadow>
-        <boxGeometry args={[36, 13, 7]} />
-        <meshStandardMaterial color="#9a5b35" roughness={0.88} />
-      </mesh>
-      <mesh position={[0, 13.45, 0]} castShadow>
-        <boxGeometry args={[37.5, 0.9, 8]} />
-        <meshStandardMaterial color="#6f3f24" roughness={0.9} />
-      </mesh>
-      {[-16.5, 16.5].map((x) => (
+      {/* Side wings */}
+      {[-12.25, 12.25].map((x) => (
         <group key={x} position={[x, 0, 0]}>
-          <mesh position={[0, 8.5, 0]} castShadow>
-            <cylinderGeometry args={[2.7, 3.1, 17, 18]} />
-            <meshStandardMaterial color="#8a4f2d" roughness={0.9} />
+          <mesh position={[0, 3.45, 0]} castShadow receiveShadow>
+            <boxGeometry args={[11.5, 6.9, 7]} />
+            <meshStandardMaterial map={textures.stone} roughness={0.96} />
           </mesh>
-          <mesh position={[0, 17.8, 0]} castShadow>
-            <coneGeometry args={[3.25, 2.8, 18]} />
-            <meshStandardMaterial color="#4c2a1a" roughness={0.9} />
+          <mesh position={[0, 12.25, 0]} castShadow receiveShadow>
+            <boxGeometry args={[11.5, 10.7, 7]} />
+            <meshStandardMaterial map={textures.cream} roughness={0.92} />
           </mesh>
-        </group>
-      ))}
-      <group position={[0, 13.9, 0]}>
-        <mesh castShadow>
-          <cylinderGeometry args={[4.4, 5.2, 3.2, 24]} />
-          <meshStandardMaterial color="#a96a3f" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 2.7, 0]} castShadow>
-          <sphereGeometry args={[4.1, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color="#5d3520" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 5.35, 0]} castShadow>
-          <coneGeometry args={[0.45, 1.8, 12]} />
-          <meshStandardMaterial color="#f2a541" roughness={0.45} metalness={0.35} />
-        </mesh>
-      </group>
-      {arches.map((x) => (
-        <group key={x} position={[x, 0, -3.56]}>
-          <mesh position={[0, 2.65, 0]}>
-            <planeGeometry args={[2.35, 5.3]} />
-            <meshStandardMaterial color="#2b1a12" roughness={0.9} />
-          </mesh>
-          <mesh position={[0, 5.3, 0.01]}>
-            <circleGeometry args={[1.18, 24, 0, Math.PI]} />
-            <meshStandardMaterial color="#2b1a12" roughness={0.9} />
-          </mesh>
-          <mesh position={[0, 5.55, 0.03]}>
-            <torusGeometry args={[1.28, 0.09, 8, 24, Math.PI]} />
-            <meshStandardMaterial color="#d6a05f" roughness={0.8} />
+          <mesh position={[0, 17.95, 0]} castShadow>
+            <boxGeometry args={[12.2, 0.65, 7.8]} />
+            <meshStandardMaterial color="#5d3520" roughness={0.9} />
           </mesh>
         </group>
       ))}
-      {windows.map((x) => (
-        <mesh key={x} position={[x, 9.4, -3.56]}>
-          <planeGeometry args={[1.45, 2.5]} />
-          <meshStandardMaterial color="#f8d58a" emissive="#b45309" emissiveIntensity={0.28} roughness={0.5} />
-        </mesh>
-      ))}
-      <mesh position={[0, 0.35, -7]} receiveShadow>
-        <boxGeometry args={[42, 0.7, 7]} />
-        <meshStandardMaterial color="#b7794c" roughness={0.95} />
+
+      {/* Tall seven-storey central gateway */}
+      <mesh position={[0, 3.45, 0.25]} castShadow receiveShadow>
+        <boxGeometry args={[13, 6.9, 7.5]} />
+        <meshStandardMaterial map={textures.stone} roughness={0.96} />
       </mesh>
-      {[6.9, 11.55].map((y) => (
-        <mesh key={y} position={[0, y, -3.72]} castShadow>
-          <boxGeometry args={[36.8, 0.42, 0.5]} />
-          <meshStandardMaterial color="#d6a05f" roughness={0.86} />
+      <mesh position={[0, 15.75, 0.25]} castShadow receiveShadow>
+        <boxGeometry args={[13, 17.7, 7.5]} />
+        <meshStandardMaterial map={textures.cream} roughness={0.92} />
+      </mesh>
+      <mesh position={[0, 24.95, 0.25]} castShadow>
+        <boxGeometry args={[14, 0.75, 8.4]} />
+        <meshStandardMaterial color="#4c2a1a" roughness={0.9} />
+      </mesh>
+      {/* Timber screen bands behind the central balconies */}
+      {[10.1, 13.15, 16.2, 19.25, 22.3].map((y) => (
+        <mesh key={y} position={[0, y, -3.58]} receiveShadow>
+          <planeGeometry args={[12.4, 2.72]} />
+          <meshStandardMaterial map={textures.wood} roughness={0.9} />
         </mesh>
       ))}
-      {Array.from({ length: 13 }, (_, i) => -16.8 + i * 2.8).map((x) => (
-        <group key={x} position={[x, 0, -4.05]}>
-          <mesh position={[0, 3.1, 0]} castShadow>
-            <cylinderGeometry args={[0.22, 0.28, 6.2, 12]} />
-            <meshStandardMaterial color="#c98a52" roughness={0.88} />
+
+      {/* Corner towers with small chhatris, not a central dome */}
+      {[-17.6, 17.6].map((x) => (
+        <group key={x} position={[x, 0, -0.4]}>
+          <mesh position={[0, 4.2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[2.25, 2.55, 8.4, 18]} />
+            <meshStandardMaterial map={textures.stone} roughness={0.96} />
           </mesh>
-          <mesh position={[0, 6.35, 0]} castShadow>
-            <boxGeometry args={[0.72, 0.34, 0.72]} />
-            <meshStandardMaterial color="#8a4f2d" roughness={0.88} />
+          <mesh position={[0, 13.2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[2.05, 2.25, 9.6, 18]} />
+            <meshStandardMaterial map={textures.cream} roughness={0.92} />
+          </mesh>
+          <mesh position={[0, 18.35, 0]} castShadow>
+            <cylinderGeometry args={[2.65, 2.65, 0.55, 18]} />
+            <meshStandardMaterial color="#6b3f2a" roughness={0.9} />
+          </mesh>
+          {[-1.25, 1.25].map((px) => [-1.25, 1.25].map((pz) => (
+            <mesh key={`${px}-${pz}`} position={[px, 19.65, pz]} castShadow>
+              <cylinderGeometry args={[0.14, 0.17, 2.1, 10]} />
+              <meshStandardMaterial color="#ead9b8" roughness={0.88} />
+            </mesh>
+          )))}
+          <mesh position={[0, 21.35, 0]} castShadow>
+            <coneGeometry args={[2.35, 1.55, 8]} />
+            <meshStandardMaterial color="#5d3520" roughness={0.88} />
+          </mesh>
+          <mesh position={[0, 22.45, 0]} castShadow>
+            <coneGeometry args={[0.18, 0.85, 10]} />
+            <meshStandardMaterial color="#f2a541" roughness={0.45} metalness={0.35} />
           </mesh>
         </group>
       ))}
-      {[-11, 0, 11].map((x) => (
-        <group key={x} position={[x, 13.9, -2.4]}>
-          <mesh position={[0, 0.9, 0]} castShadow><cylinderGeometry args={[1.15, 1.35, 1.8, 16]} /><meshStandardMaterial color="#a96a3f" roughness={0.88} /></mesh>
-          <mesh position={[0, 2.15, 0]} castShadow><sphereGeometry args={[1.18, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#5d3520" roughness={0.86} /></mesh>
-          <mesh position={[0, 3.45, 0]} castShadow><coneGeometry args={[0.18, 0.8, 10]} /><meshStandardMaterial color="#f2a541" roughness={0.45} metalness={0.35} /></mesh>
-        </group>
+
+      {/* Central arched gateway recess */}
+      <mesh position={[0, 3.15, -3.72]}>
+        <planeGeometry args={[5.1, 6.3]} />
+        <meshStandardMaterial color="#21130d" roughness={0.94} />
+      </mesh>
+      <mesh position={[0, 6.3, -3.74]}>
+        <circleGeometry args={[2.55, 36, 0, Math.PI]} />
+        <meshStandardMaterial color="#21130d" roughness={0.94} />
+      </mesh>
+      <mesh position={[0, 6.32, -3.9]}>
+        <torusGeometry args={[2.72, 0.22, 10, 40, Math.PI]} />
+        <meshStandardMaterial color="#c98a52" roughness={0.82} />
+      </mesh>
+      {[-2.85, 2.85].map((x) => (
+        <mesh key={x} position={[x, 3.2, -3.92]} castShadow>
+          <boxGeometry args={[0.55, 6.4, 0.42]} />
+          <meshStandardMaterial color="#c98a52" roughness={0.86} />
+        </mesh>
       ))}
-      <StringLights from={[-17, 7.4, -4.4]} to={[0, 8.4, -5.2]} sag={0.75} />
-      <StringLights from={[0, 8.4, -5.2]} to={[17, 7.4, -4.4]} sag={0.75} />
+
+      <InstancedBoxes items={facade.timberFrames} color="#4a2b1d" roughness={0.88} />
+      <InstancedBoxes items={facade.darkOpenings} color="#241610" roughness={0.9} castShadow={false} />
+      <InstancedBoxes items={facade.shutters} color="#7a4a2e" roughness={0.88} castShadow={false} />
+      <InstancedBoxes items={facade.balconySlabs} color="#5d3520" roughness={0.9} />
+      <InstancedBoxes items={facade.balusters} color="#3f2518" roughness={0.9} castShadow={false} />
+      <InstancedCylinders items={facade.columns} color="#c98a52" roughness={0.88} segments={12} />
+      <InstancedBoxes items={facade.cornices} color="#d6a05f" roughness={0.86} />
+      <InstancedBoxes items={facade.archTrim} color="#c98a52" roughness={0.86} castShadow={false} />
+
+      {/* Forecourt, statue, palms, elephants and red railing */}
+      <mesh position={[0, 0.22, -8.2]} receiveShadow>
+        <boxGeometry args={[42, 0.44, 9.5]} />
+        <meshStandardMaterial color="#b7794c" roughness={0.96} />
+      </mesh>
+      <AhilyabaiStatue />
+      <PalmTree position={[-8.5, 0, -11]} scale={1.05} />
+      <PalmTree position={[8.5, 0, -11]} scale={1.05} />
+      <PalmTree position={[-14, 0, -8]} scale={0.9} />
+      <PalmTree position={[14, 0, -8]} scale={0.9} />
+      <ElephantStatue position={[-5.2, 0, -14.5]} rotationY={0.25} />
+      <ElephantStatue position={[5.2, 0, -14.5]} rotationY={Math.PI - 0.25} />
+      <InstancedBoxes items={railingPosts} color="#991b1b" roughness={0.62} metalness={0.18} castShadow={false} />
+      <mesh position={[0, 1.22, -6.4]}>
+        <boxGeometry args={[34.2, 0.1, 0.1]} />
+        <meshStandardMaterial color="#b91c1c" roughness={0.62} metalness={0.18} />
+      </mesh>
+
+      {/* Flag above the central gateway */}
+      <group position={[0, 25.25, 0]}>
+        <mesh position={[0, 2.4, 0]} castShadow>
+          <cylinderGeometry args={[0.055, 0.075, 4.8, 10]} />
+          <meshStandardMaterial color="#e5e7eb" roughness={0.35} metalness={0.45} />
+        </mesh>
+        {['#f97316', '#ffffff', '#15803d'].map((color, i) => (
+          <mesh key={color} position={[0.82, 4.25 - i * 0.34, 0]}>
+            <planeGeometry args={[1.65, 0.34]} />
+            <meshStandardMaterial color={color} roughness={0.78} side={THREE.DoubleSide} />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }
 
 function ApolloTower() {
-  const texture = useMemo(() => buildingTexture('#334155', '#93c5fd'), []);
+  const floors = [5.2, 8.7, 12.2, 15.7, 19.2];
+  const columns = Array.from({ length: 11 }, (_, i) => -13.5 + i * 2.7);
+  const shops = [
+    ['FASHION', '#7f1d1d'], ['FOOTWEAR', '#111827'], ['ELECTRONICS', '#1d4ed8'],
+    ['APOLLO TOWER', '#7f1d1d'], ['MOBILES', '#065f46'], ['CAFÉ', '#92400e'], ['GIFTS', '#6d28d9'],
+  ];
+  const bands = floors.map((y) => ({ position: [0, y + 1.72, 6.56] as [number, number, number], size: [31.15, 0.34, 0.16] as [number, number, number] }));
+  const windows = floors.flatMap((y) => columns.map((x) => ({ position: [x, y, 6.58] as [number, number, number], size: [1.65, 2.05, 0.08] as [number, number, number] })));
+  const acUnits = floors.flatMap((y) => columns.map((x) => ({ position: [x, y - 1.28, 6.76] as [number, number, number], size: [0.92, 0.48, 0.42] as [number, number, number] })));
+  const barriers = Array.from({ length: 9 }, (_, i) => ({ position: [-14 + i * 3.5, 0.42, 8.4] as [number, number, number], size: [2.5, 0.84, 0.42] as [number, number, number] }));
   return (
     <group position={[0, 0, -64]}>
-      <mesh position={[0, 19, 0]} castShadow receiveShadow>
-        <boxGeometry args={[15, 38, 12]} />
-        <meshStandardMaterial map={texture} roughness={0.55} metalness={0.12} />
+      {/* Real Apollo Tower is a broad white commercial complex with maroon bands, not a glass skyscraper. */}
+      <mesh position={[0, 11.5, 0]} castShadow receiveShadow>
+        <boxGeometry args={[31, 23, 13]} />
+        <meshStandardMaterial color="#f4f1ea" roughness={0.82} />
       </mesh>
-      <mesh position={[0, 38.8, 0]} castShadow>
-        <boxGeometry args={[16.5, 1.6, 13.5]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.7} />
+      <mesh position={[0, 23.45, 0]} castShadow>
+        <boxGeometry args={[32.2, 0.9, 14]} />
+        <meshStandardMaterial color="#7f1d1d" roughness={0.78} />
       </mesh>
-      <mesh position={[0, 3.2, 6.08]}>
-        <planeGeometry args={[7, 6.4]} />
-        <meshStandardMaterial color="#0b1220" roughness={0.3} metalness={0.2} />
+      <InstancedBoxes items={bands} color="#991b1b" roughness={0.74} castShadow={false} />
+      <InstancedBoxes items={windows} color="#334155" roughness={0.34} metalness={0.16} castShadow={false} />
+      <InstancedBoxes items={acUnits} color="#cbd5e1" roughness={0.62} metalness={0.22} />
+      {/* Curved maroon-trimmed centre section above the entrance. */}
+      <mesh position={[0, 22.2, 6.15]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[4.6, 4.6, 1.1, 32, 1, false, 0, Math.PI]} />
+        <meshStandardMaterial color="#f8f5ee" roughness={0.8} />
       </mesh>
-      {[-5.4, -2.7, 0, 2.7, 5.4].map((x) => (
-        <mesh key={x} position={[x, 19, 6.08]}>
-          <planeGeometry args={[0.22, 35]} />
-          <meshStandardMaterial color="#dbeafe" roughness={0.28} metalness={0.42} />
-        </mesh>
-      ))}
-      <mesh position={[0, 6.9, 8.15]} rotation={[0.16, 0, 0]} castShadow>
-        <boxGeometry args={[10.5, 0.32, 4.4]} />
-        <meshStandardMaterial color="#0f2742" roughness={0.42} metalness={0.32} />
+      <mesh position={[0, 22.2, 6.78]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[4.6, 0.18, 10, 36, Math.PI]} />
+        <meshStandardMaterial color="#991b1b" roughness={0.72} />
       </mesh>
-      {[-4.6, 4.6].map((x) => (
-        <mesh key={x} position={[x, 3.35, 9.7]} castShadow>
-          <cylinderGeometry args={[0.14, 0.18, 6.7, 12]} />
-          <meshStandardMaterial color="#cbd5e1" roughness={0.32} metalness={0.55} />
-        </mesh>
-      ))}
-      <Sign position={[0, 34, 6.35]} title="APOLLO TOWER" subtitle="Professional Lounge" width={13} background="#0f2742" />
+      {/* Ground-floor retail frontage and central entrance arch. */}
+      <mesh position={[0, 1.85, 6.58]}>
+        <planeGeometry args={[30.6, 3.7]} />
+        <meshStandardMaterial color="#1f2937" roughness={0.48} metalness={0.12} />
+      </mesh>
+      {shops.map(([label, color], i) => {
+        const x = -13.2 + i * 4.4;
+        if (label === 'APOLLO TOWER') return null;
+        return <Sign key={label} position={[x, 3.55, 6.78]} title={label} width={3.7} background={color} poles={false} />;
+      })}
+      <mesh position={[0, 2.15, 6.72]}>
+        <planeGeometry args={[5.2, 4.3]} />
+        <meshStandardMaterial color="#0b1220" roughness={0.42} metalness={0.16} />
+      </mesh>
+      <mesh position={[0, 4.32, 6.78]}>
+        <circleGeometry args={[2.6, 32, 0, Math.PI]} />
+        <meshStandardMaterial color="#0b1220" roughness={0.42} metalness={0.16} />
+      </mesh>
+      <mesh position={[0, 4.35, 6.9]}>
+        <torusGeometry args={[2.72, 0.17, 10, 36, Math.PI]} />
+        <meshStandardMaterial color="#991b1b" roughness={0.7} />
+      </mesh>
+      <Sign position={[0, 6.15, 6.92]} title="APOLLO TOWER" subtitle="MG Road, Indore" width={8.8} background="#7f1d1d" poles={false} />
+      <Sign position={[0, 21.1, 7.05]} title="APOLLO TOWER" width={10.5} background="#7f1d1d" poles={false} />
+      {/* Street edge: parked cars and black-yellow barriers. */}
+      <Car position={[-11.5, 0, 10.5]} rotationY={Math.PI / 2} color="#f8fafc" />
+      <Car position={[11.5, 0, 10.5]} rotationY={-Math.PI / 2} color="#334155" />
+      <InstancedBoxes items={barriers.filter((_, i) => i % 2 === 0)} color="#facc15" roughness={0.72} />
+      <InstancedBoxes items={barriers.filter((_, i) => i % 2 === 1)} color="#111827" roughness={0.72} />
     </group>
   );
 }
 
-export function City() {
+export function City({ quality = 'high' }: { quality?: 'low' | 'high' }) {
   const surfaces = useMemo(() => ({
     plaza: surfaceTexture('plaza'),
     pavement: surfaceTexture('pavement'),
@@ -651,7 +885,7 @@ export function City() {
   const buildings = useMemo<BuildingSpec[]>(() => {
     cityColliders.length = 0;
     addCollider(0, 38, 38, 9);
-    addCollider(0, -64, 17, 14);
+    addCollider(0, -64, 33, 15);
     const specs: BuildingSpec[] = [];
     const palettes = [
       ['#475569', '#1e293b'], ['#7c5a43', '#4a2f22'], ['#31556b', '#173243'],
@@ -732,62 +966,41 @@ export function City() {
         <planeGeometry args={[126, 13]} />
         <meshStandardMaterial color="#202938" roughness={0.92} />
       </mesh>
-      {Array.from({ length: 18 }, (_, i) => -58 + i * 7).map((z) => (
-        <mesh key={`lane-${z}`} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.055, z]}>
-          <planeGeometry args={[0.32, 3.4]} />
-          <meshBasicMaterial color="#f8fafc" transparent opacity={0.72} />
-        </mesh>
-      ))}
-      {Array.from({ length: 18 }, (_, i) => -60 + i * 7).map((x) => (
-        <mesh key={`cross-lane-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.056, -4]}>
-          <planeGeometry args={[3.4, 0.32]} />
-          <meshBasicMaterial color="#f8fafc" transparent opacity={0.62} />
-        </mesh>
-      ))}
+      <InstancedBoxes
+        items={[
+          ...Array.from({ length: 18 }, (_, i) => ({ position: [0, 0.055, -58 + i * 7] as [number, number, number], size: [0.32, 0.02, 3.4] as [number, number, number] })),
+          ...Array.from({ length: 18 }, (_, i) => ({ position: [-60 + i * 7, 0.056, -4] as [number, number, number], size: [3.4, 0.02, 0.32] as [number, number, number] })),
+          ...Array.from({ length: 7 }, (_, i) => ({ position: [-5.4 + i * 1.8, 0.075, 1.8] as [number, number, number], size: [0.95, 0.02, 3.4] as [number, number, number] })),
+          ...Array.from({ length: 7 }, (_, i) => ({ position: [11.8, 0.076, -8.4 + i * 2.8] as [number, number, number], size: [3.4, 0.02, 0.95] as [number, number, number] })),
+        ]}
+        color="#f8fafc" roughness={0.9} castShadow={false}
+      />
 
-      {/* Sidewalks, curbs and crossings */}
-      {[-8.6, 8.6].map((x) => (
-        <mesh key={`sidewalk-v-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.065, -12]} receiveShadow>
-          <planeGeometry args={[2.2, 112]} />
-          <meshStandardMaterial map={surfaces.pavement} color="#c3cad4" roughness={0.96} />
-        </mesh>
-      ))}
-      {[-11.6, 3.6].map((z) => (
-        <mesh key={`sidewalk-h-${z}`} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.066, z]} receiveShadow>
-          <planeGeometry args={[126, 2.2]} />
-          <meshStandardMaterial map={surfaces.pavement} color="#c3cad4" roughness={0.96} />
-        </mesh>
-      ))}
-      {Array.from({ length: 7 }, (_, i) => -5.4 + i * 1.8).map((x) => (
-        <mesh key={`crosswalk-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.075, 1.8]}>
-          <planeGeometry args={[0.95, 3.4]} />
-          <meshBasicMaterial color="#f8fafc" transparent opacity={0.82} />
-        </mesh>
-      ))}
-      {Array.from({ length: 7 }, (_, i) => -8.4 + i * 2.8).map((z) => (
-        <mesh key={`crosswalk-side-${z}`} rotation={[-Math.PI / 2, 0, 0]} position={[11.8, 0.076, z]}>
-          <planeGeometry args={[3.4, 0.95]} />
-          <meshBasicMaterial color="#f8fafc" transparent opacity={0.78} />
-        </mesh>
-      ))}
+      {/* Sidewalks and curbs */}
+      <InstancedBoxes
+        items={[
+          ...[-8.6, 8.6].map((x) => ({ position: [x, 0.065, -12] as [number, number, number], size: [2.2, 0.03, 112] as [number, number, number] })),
+          ...[-11.6, 3.6].map((z) => ({ position: [0, 0.066, z] as [number, number, number], size: [126, 0.03, 2.2] as [number, number, number] })),
+        ]}
+        color="#c3cad4" map={surfaces.pavement} roughness={0.96} castShadow={false}
+      />
 
       <Rajwada />
       <ApolloTower />
-      {buildings.map((spec, index) => (
-        <Building key={`${spec.x}-${spec.z}`} spec={spec} texture={textures[index % textures.length]} />
-      ))}
+      <BuildingsInstanced specs={buildings} textures={textures} />
 
       <Sign position={[-34, 7.5, -7]} title="VIJAY NAGAR" subtitle="Corporate District · Referral Hours" width={17} background="#123c69" />
       <Sign position={[34, 7.5, -7]} title="NEW PALASIA" subtitle="Startups · Cafés · Collaborators" width={17} background="#5b2333" />
-      <Sign position={[0, 8.5, 31.5]} rotationY={Math.PI} title="RAJWADA" subtitle="Indore’s Professional Plaza" width={17} background="#5d3520" />
       <Sign position={[-15, 5.8, -43]} rotationY={0.45} title="HIRING BOARD" subtitle="Open roles across Indore" width={11} background="#14532d" />
       <Sign position={[15, 5.8, -43]} rotationY={-0.45} title="NETWORKING" subtitle="Meet · Connect · Grow" width={11} background="#312e81" />
 
-      {trees.map((position, index) => <Tree key={index} position={position} scale={0.9 + (index % 3) * 0.14} />)}
-      {lamps.map((position, index) => <Lamp key={index} position={position} />)}
+      <InstancedCylinders items={trees.map(([x, , z], index) => { const scale = 0.9 + (index % 3) * 0.14; return { position: [x, 0.9 * scale, z] as [number, number, number], size: [0.36 * scale, 1.8 * scale, 0.36 * scale] as [number, number, number] }; })} color="#5b3a29" roughness={0.9} segments={8} />
+      <InstancedBoxes items={trees.map(([x, , z], index) => { const scale = 0.9 + (index % 3) * 0.14; return { position: [x, 2.35 * scale, z] as [number, number, number], size: [2.1 * scale, 2.1 * scale, 2.1 * scale] as [number, number, number], rotation: [0, index * 0.7, 0] as [number, number, number] }; })} color="#2f6b3a" roughness={0.95} />
+      <InstancedCylinders items={lamps.map(([x, , z]) => ({ position: [x, 2.2, z] as [number, number, number], size: [0.16, 4.4, 0.16] as [number, number, number] }))} color="#1f2937" roughness={0.55} segments={8} />
+      <InstancedBoxes items={lamps.map(([x, , z]) => ({ position: [x, 4.55, z] as [number, number, number], size: [0.48, 0.48, 0.48] as [number, number, number] }))} color="#fde68a" roughness={0.4} castShadow={false} />
+      {lamps.slice(0, 2).map(([x, , z], index) => <pointLight key={index} position={[x, 4.5, z]} intensity={2.2} distance={9} color="#fbbf24" />)}
 
-      <Clouds />
-      <DistantSkyline />
+      {quality === 'high' && <><Clouds /><DistantSkyline /></>}
 
       {/* Rajwada plaza furniture and planting */}
       <Bench position={[-11, 0, 20]} rotationY={Math.PI / 2} />

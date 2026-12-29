@@ -9,3 +9,6 @@ data/
 *.db-wal
 .DS_Store
 coverage/
+.playwright-data/
+test-results/
+playwright-report/

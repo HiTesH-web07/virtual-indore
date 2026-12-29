@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import {
   ArrowRight, BriefcaseBusiness, Building2, Check, Coffee, Landmark, Loader2, MapPin,
-  MessageCircle, Network, Sparkles, TowerControl, UserRound, Users, X,
+  MessageCircle, Network, ShieldCheck, Sparkles, TowerControl, UserRound, Users, X,
 } from 'lucide-react';
 import type { AvatarConfig, CurrentUser, DistrictId, Intent } from '../../shared/types';
 import { districtLabels, intentLabels } from '../../shared/types';
@@ -102,16 +102,20 @@ export function Landing({ user, busy, onDemo, onAuth, onEnter, onEdit }: {
       <footer className="landing-footer">
         <span>Virtual Indore · A portfolio product built for professional connection.</span>
         <span>Demo professionals are clearly labelled inside the world.</span>
+        <span>Map layout data © OpenStreetMap contributors (ODbL).</span>
       </footer>
     </main>
   );
 }
 
-export function AuthModal({ onClose, onSuccess }: {
+export function AuthModal({ onClose, onSuccess, initialMode = 'register', resetToken = '' }: {
   onClose: () => void;
   onSuccess: (user: CurrentUser) => void;
+  initialMode?: 'login' | 'register' | 'forgot' | 'reset';
+  resetToken?: string;
 }) {
-  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(initialMode);
+  const [notice, setNotice] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -122,11 +126,31 @@ export function AuthModal({ onClose, onSuccess }: {
     event.preventDefault();
     setBusy(true);
     setError('');
+    setNotice('');
     try {
-      const result = await api<{ user: CurrentUser }>(`/api/auth/${mode}`, {
+      if (mode === 'forgot') {
+        const result = await api<{ message: string; devResetToken?: string }>('/api/auth/password-reset/request', {
+          method: 'POST', body: JSON.stringify({ email }),
+        });
+        setNotice(result.devResetToken ? `${result.message} Dev reset token: ${result.devResetToken}` : result.message);
+        return;
+      }
+      if (mode === 'reset') {
+        await api('/api/auth/password-reset', {
+          method: 'POST', body: JSON.stringify({ token: resetToken, password }),
+        });
+        setNotice('Password updated. Sign in with your new password.');
+        setMode('login');
+        setPassword('');
+        return;
+      }
+      const result = await api<{ user: CurrentUser; devVerificationToken?: string }>(`/api/auth/${mode}`, {
         method: 'POST',
         body: JSON.stringify(mode === 'register' ? { name, email, password } : { email, password }),
       });
+      if (result.devVerificationToken) {
+        await api('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: result.devVerificationToken }) }).catch(() => undefined);
+      }
       onSuccess(result.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not continue.');
@@ -140,33 +164,35 @@ export function AuthModal({ onClose, onSuccess }: {
       <div className="modal">
         <div className="modal-header">
           <div>
-            <h2>{mode === 'register' ? 'Create your professional identity' : 'Welcome back to Indore'}</h2>
-            <p>{mode === 'register' ? 'Start with the basics. You will customize your profile and avatar next.' : 'Sign in to return to your network, messages and referrals.'}</p>
+            <h2>{mode === 'register' ? 'Create your professional identity' : mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Choose a new password' : 'Welcome back to Indore'}</h2>
+            <p>{mode === 'register' ? 'Start with the basics. You will customize your profile and avatar next.' : mode === 'forgot' ? 'We will email you a secure reset link.' : mode === 'reset' ? 'Use at least 8 characters.' : 'Sign in to return to your network, messages and referrals.'}</p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={20} /></button>
         </div>
         {error && <div className="error-box">{error}</div>}
+        {notice && <div className="success-box">{notice}</div>}
         <form onSubmit={submit}>
           <div className="form-grid">
             {mode === 'register' && (
               <div className="field full"><label htmlFor="name">Full name</label><input id="name" className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" placeholder="Your name" /></div>
             )}
-            <div className="field full"><label htmlFor="email">Email</label><input id="email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" /></div>
-            <div className="field full">
+            {mode !== 'reset' && <div className="field full"><label htmlFor="email">Email</label><input id="email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="you@example.com" /></div>}
+            {mode !== 'forgot' && <div className="field full">
               <label htmlFor="password">Password</label>
-              <input id="password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'} />
-            </div>
+              <input id="password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === 'register' || mode === 'reset' ? 8 : 1} autoComplete={mode === 'register' || mode === 'reset' ? 'new-password' : 'current-password'} placeholder={mode === 'register' || mode === 'reset' ? 'At least 8 characters' : 'Your password'} />
+            </div>}
           </div>
           <div className="form-actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-            <button className="btn btn-primary" disabled={busy}>{busy ? <Loader2 className="spin" size={18} /> : <Check size={18} />} {mode === 'register' ? 'Create account' : 'Sign in'}</button>
+            <button className="btn btn-primary" disabled={busy}>{busy ? <Loader2 className="spin" size={18} /> : <Check size={18} />} {mode === 'register' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : mode === 'reset' ? 'Update password' : 'Sign in'}</button>
           </div>
         </form>
         <p className="auth-switch">
-          {mode === 'register' ? 'Already have an account? ' : 'New to Virtual Indore? '}
-          <button onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setError(''); }}>
-            {mode === 'register' ? 'Sign in' : 'Create one'}
+          {mode === 'register' ? 'Already have an account? ' : mode === 'login' ? 'New to Virtual Indore? ' : 'Remembered it? '}
+          <button onClick={() => { setMode(mode === 'register' ? 'login' : mode === 'login' ? 'register' : 'login'); setError(''); }}>
+            {mode === 'register' ? 'Sign in' : mode === 'login' ? 'Create one' : 'Sign in'}
           </button>
+          {mode === 'login' && <> · <button onClick={() => { setMode('forgot'); setError(''); }}>Forgot password?</button></>}
         </p>
       </div>
     </div>
@@ -191,11 +217,12 @@ function Swatches({ label, colors, value, onChange }: { label: string; colors: s
   );
 }
 
-export function ProfileEditor({ user, busy, onClose, onSave }: {
+export function ProfileEditor({ user, busy, onClose, onSave, onUserUpdate }: {
   user: CurrentUser;
   busy: boolean;
   onClose?: () => void;
   onSave: (payload: Record<string, unknown>) => Promise<void>;
+  onUserUpdate?: (user: CurrentUser) => void;
 }) {
   const [form, setForm] = useState({
     name: user.name,
@@ -216,6 +243,9 @@ export function ProfileEditor({ user, busy, onClose, onSave }: {
   });
   const [avatar, setAvatar] = useState<AvatarConfig>(user.avatar);
   const [error, setError] = useState('');
+  const [verifyNotice, setVerifyNotice] = useState('');
+  const [companyEmail, setCompanyEmail] = useState('');
+  const [companyCode, setCompanyCode] = useState('');
   const previewStyle = useMemo(() => ({
     skin: { background: avatar.skinTone },
     hair: { background: avatar.hairColor },
@@ -225,6 +255,39 @@ export function ProfileEditor({ user, busy, onClose, onSave }: {
 
   function update<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function requestEmailVerification() {
+    setError(''); setVerifyNotice('');
+    try {
+      const result = await api<{ devVerificationToken?: string }>('/api/auth/verify-email/request', { method: 'POST', body: '{}' });
+      if (result.devVerificationToken) {
+        await api('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: result.devVerificationToken }) });
+        onUserUpdate?.({ ...user, emailVerified: true });
+        setVerifyNotice('Email verified.');
+      } else setVerifyNotice('Verification email sent. Open the link in your inbox.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send verification email.'); }
+  }
+
+  async function requestCompanyCode() {
+    setError(''); setVerifyNotice('');
+    try {
+      const result = await api<{ devCode?: string }>('/api/me/company-verification/request', {
+        method: 'POST', body: JSON.stringify({ company: form.company, email: companyEmail }),
+      });
+      setVerifyNotice(result.devCode ? `Dev code: ${result.devCode}` : 'Code sent to your company email.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not send company code.'); }
+  }
+
+  async function verifyCompanyCode() {
+    setError(''); setVerifyNotice('');
+    try {
+      const result = await api<{ user: CurrentUser }>('/api/me/company-verification/verify', {
+        method: 'POST', body: JSON.stringify({ email: companyEmail, code: companyCode }),
+      });
+      onUserUpdate?.(result.user);
+      setVerifyNotice(`Verified employee badge active for ${result.user.verifiedCompany}.`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not verify company email.'); }
   }
 
   async function submit(event: FormEvent) {
@@ -253,6 +316,7 @@ export function ProfileEditor({ user, busy, onClose, onSave }: {
           {onClose && <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={20} /></button>}
         </div>
         {error && <div className="error-box">{error}</div>}
+        {verifyNotice && <div className="success-box">{verifyNotice}</div>}
         <form onSubmit={submit}>
           <div className="avatar-editor">
             <div className="avatar-preview">
@@ -268,28 +332,44 @@ export function ProfileEditor({ user, busy, onClose, onSave }: {
               <Swatches label="Hair colour" colors={hairColors} value={avatar.hairColor} onChange={(hairColor) => setAvatar({ ...avatar, hairColor })} />
               <Swatches label="Outfit" colors={outfitColors} value={avatar.outfitColor} onChange={(outfitColor) => setAvatar({ ...avatar, outfitColor })} />
               <Swatches label="Accent" colors={accentColors} value={avatar.accentColor} onChange={(accentColor) => setAvatar({ ...avatar, accentColor })} />
-              <div className="field"><label>Hairstyle</label><select className="select" value={avatar.hairStyle} onChange={(e) => setAvatar({ ...avatar, hairStyle: e.target.value as AvatarConfig['hairStyle'] })}><option value="short">Short</option><option value="curly">Curly</option><option value="long">Long</option><option value="bun">Bun</option><option value="bald">Bald</option></select></div>
-              <div className="field"><label>Accessory</label><select className="select" value={avatar.accessory} onChange={(e) => setAvatar({ ...avatar, accessory: e.target.value as AvatarConfig['accessory'] })}><option value="none">None</option><option value="glasses">Glasses</option><option value="cap">Cap</option><option value="bag">Bag</option></select></div>
+              <div className="field"><label htmlFor="profile-hairstyle">Hairstyle</label><select id="profile-hairstyle" className="select" value={avatar.hairStyle} onChange={(e) => setAvatar({ ...avatar, hairStyle: e.target.value as AvatarConfig['hairStyle'] })}><option value="short">Short</option><option value="curly">Curly</option><option value="long">Long</option><option value="bun">Bun</option><option value="bald">Bald</option></select></div>
+              <div className="field"><label htmlFor="profile-accessory">Accessory</label><select id="profile-accessory" className="select" value={avatar.accessory} onChange={(e) => setAvatar({ ...avatar, accessory: e.target.value as AvatarConfig['accessory'] })}><option value="none">None</option><option value="glasses">Glasses</option><option value="cap">Cap</option><option value="bag">Bag</option></select></div>
             </div>
           </div>
 
           <div className="form-grid" style={{ marginTop: 18 }}>
-            <div className="field"><label>Full name</label><input className="input" value={form.name} onChange={(e) => update('name', e.target.value)} required /></div>
-            <div className="field"><label>Current intent</label><select className="select" value={form.intent} onChange={(e) => update('intent', e.target.value as Intent)}>{Object.entries(intentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-            <div className="field full"><label>Professional headline</label><input className="input" value={form.headline} onChange={(e) => update('headline', e.target.value)} placeholder="Software Engineer · React, Node.js and AI products" /></div>
-            <div className="field"><label>Role</label><input className="input" value={form.role} onChange={(e) => update('role', e.target.value)} placeholder="Software Engineer" /></div>
-            <div className="field"><label>Company / status</label><input className="input" value={form.company} onChange={(e) => update('company', e.target.value)} placeholder="Company, startup or Open to opportunities" /></div>
-            <div className="field"><label>Location</label><input className="input" value={form.location} onChange={(e) => update('location', e.target.value)} /></div>
-            <div className="field"><label>Home district</label><select className="select" value={form.district} onChange={(e) => update('district', e.target.value as DistrictId)}>{Object.entries(districtLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-            <div className="field full"><label>Skills</label><input className="input" value={form.skills} onChange={(e) => update('skills', e.target.value)} placeholder="React, Node.js, TypeScript, PostgreSQL" /><small>Separate skills with commas.</small></div>
-            <div className="field"><label>Education</label><input className="input" value={form.education} onChange={(e) => update('education', e.target.value)} placeholder="B.Tech, Computer Science" /></div>
-            <div className="field"><label>Experience</label><input className="input" value={form.experience} onChange={(e) => update('experience', e.target.value)} placeholder="0.6 years / Early career" /></div>
-            <div className="field full"><label>Interests</label><input className="input" value={form.interests} onChange={(e) => update('interests', e.target.value)} placeholder="Startups, mentoring, product engineering" /></div>
-            <div className="field full"><label>About you</label><textarea className="textarea" value={form.bio} onChange={(e) => update('bio', e.target.value)} placeholder="What are you building, learning or looking for? What can people talk to you about?" /></div>
-            <div className="field"><label>LinkedIn URL</label><input className="input" value={form.linkedinUrl} onChange={(e) => update('linkedinUrl', e.target.value)} placeholder="https://linkedin.com/in/..." /></div>
-            <div className="field"><label>GitHub URL</label><input className="input" value={form.githubUrl} onChange={(e) => update('githubUrl', e.target.value)} placeholder="https://github.com/..." /></div>
-            <div className="field full"><label>Portfolio URL</label><input className="input" value={form.portfolioUrl} onChange={(e) => update('portfolioUrl', e.target.value)} placeholder="https://..." /></div>
+            <div className="field"><label htmlFor="profile-name">Full name</label><input id="profile-name" className="input" value={form.name} onChange={(e) => update('name', e.target.value)} required /></div>
+            <div className="field"><label htmlFor="profile-intent">Current intent</label><select id="profile-intent" className="select" value={form.intent} onChange={(e) => update('intent', e.target.value as Intent)}>{Object.entries(intentLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+            <div className="field full"><label htmlFor="profile-headline">Professional headline</label><input id="profile-headline" className="input" value={form.headline} onChange={(e) => update('headline', e.target.value)} placeholder="Software Engineer · React, Node.js and AI products" /></div>
+            <div className="field"><label htmlFor="profile-role">Role</label><input id="profile-role" className="input" value={form.role} onChange={(e) => update('role', e.target.value)} placeholder="Software Engineer" /></div>
+            <div className="field"><label htmlFor="profile-company">Company / status</label><input id="profile-company" className="input" value={form.company} onChange={(e) => update('company', e.target.value)} placeholder="Company, startup or Open to opportunities" /></div>
+            <div className="field"><label htmlFor="profile-location">Location</label><input id="profile-location" className="input" value={form.location} onChange={(e) => update('location', e.target.value)} /></div>
+            <div className="field"><label htmlFor="profile-district">Home district</label><select id="profile-district" className="select" value={form.district} onChange={(e) => update('district', e.target.value as DistrictId)}>{Object.entries(districtLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+            <div className="field full"><label htmlFor="profile-skills">Skills</label><input id="profile-skills" className="input" value={form.skills} onChange={(e) => update('skills', e.target.value)} placeholder="React, Node.js, TypeScript, PostgreSQL" /><small>Separate skills with commas.</small></div>
+            <div className="field"><label htmlFor="profile-education">Education</label><input id="profile-education" className="input" value={form.education} onChange={(e) => update('education', e.target.value)} placeholder="B.Tech, Computer Science" /></div>
+            <div className="field"><label htmlFor="profile-experience">Experience</label><input id="profile-experience" className="input" value={form.experience} onChange={(e) => update('experience', e.target.value)} placeholder="0.6 years / Early career" /></div>
+            <div className="field full"><label htmlFor="profile-interests">Interests</label><input id="profile-interests" className="input" value={form.interests} onChange={(e) => update('interests', e.target.value)} placeholder="Startups, mentoring, product engineering" /></div>
+            <div className="field full"><label htmlFor="profile-bio">About you</label><textarea id="profile-bio" className="textarea" value={form.bio} onChange={(e) => update('bio', e.target.value)} placeholder="What are you building, learning or looking for? What can people talk to you about?" /></div>
+            <div className="field"><label htmlFor="profile-linkedin">LinkedIn URL</label><input id="profile-linkedin" className="input" value={form.linkedinUrl} onChange={(e) => update('linkedinUrl', e.target.value)} placeholder="https://linkedin.com/in/..." /></div>
+            <div className="field"><label htmlFor="profile-github">GitHub URL</label><input id="profile-github" className="input" value={form.githubUrl} onChange={(e) => update('githubUrl', e.target.value)} placeholder="https://github.com/..." /></div>
+            <div className="field full"><label htmlFor="profile-portfolio">Portfolio URL</label><input id="profile-portfolio" className="input" value={form.portfolioUrl} onChange={(e) => update('portfolioUrl', e.target.value)} placeholder="https://..." /></div>
           </div>
+          {!user.isGuest && (
+            <section className="verification-card">
+              <h3><ShieldCheck size={19} /> Trust & verification</h3>
+              <p>{user.emailVerified ? 'Your account email is verified.' : 'Verify your account email to strengthen your profile.'}</p>
+              {!user.emailVerified && <button type="button" className="btn btn-secondary btn-small" onClick={requestEmailVerification}>Send verification email</button>}
+              <p>{user.verifiedCompany ? `Verified employee badge: ${user.verifiedCompany}` : 'Verify a company email to accept referrals for that company.'}</p>
+              <div className="form-grid">
+                <div className="field"><label htmlFor="company-email">Company email</label><input id="company-email" className="input" type="email" value={companyEmail} onChange={(e) => setCompanyEmail(e.target.value)} placeholder="you@company.com" /></div>
+                <div className="field"><label htmlFor="company-code">Six-digit code</label><input id="company-code" className="input" inputMode="numeric" maxLength={6} value={companyCode} onChange={(e) => setCompanyCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" /></div>
+              </div>
+              <div className="card-actions">
+                <button type="button" className="btn btn-secondary btn-small" disabled={!form.company || !companyEmail} onClick={requestCompanyCode}>Send company code</button>
+                <button type="button" className="btn btn-primary btn-small" disabled={companyCode.length !== 6} onClick={verifyCompanyCode}>Verify employee badge</button>
+              </div>
+            </section>
+          )}
           <div className="form-actions">
             {onClose && <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>}
             <button className="btn btn-primary" disabled={busy}>{busy ? <Loader2 className="spin" size={18} /> : <Check size={18} />} Save and enter city</button>
